@@ -536,6 +536,14 @@ class MongoDB:
         cursor = self.db.pages.find(query).sort("last_crawled", -1)
         return await cursor.to_list(length=1000)
     
+    async def get_last_crawled(self, urls: List[str]) -> Dict[str, datetime]:
+        """Return when each of these pages was last crawled, leaving out unknown pages."""
+        cursor = self.db.pages.find(
+            {"url": {"$in": urls}, "last_crawled": {"$ne": None}},
+            {"url": 1, "last_crawled": 1}
+        )
+        return {page["url"]: page["last_crawled"] async for page in cursor}
+    
     async def delete_page(self, url: str) -> bool:
         """Delete a page."""
         result = await self.db.pages.delete_one({"url": url})

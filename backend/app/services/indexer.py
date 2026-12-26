@@ -52,8 +52,8 @@ class IndexerService:
                 if not chunks:
                     continue
                 
-                # Add to vector store
-                vector_store.add_documents(chunks)
+                # Add to vector store, replacing what an earlier crawl stored
+                vector_store.replace_page(page["url"], chunks)
                 
                 # Save page metadata to MongoDB
                 await mongodb.save_page(

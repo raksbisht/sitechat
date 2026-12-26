@@ -4,7 +4,7 @@ Vector store operations using FAISS.
 import os
 import pickle
 import threading
-from typing import Callable, List, Dict, Optional
+from typing import Callable, Dict, List, Optional, Set
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_core.documents import Document
@@ -174,19 +174,56 @@ class VectorStore:
                 return results[:k]
             fetch *= 4
     
-    def delete_by_metadata(self, filter: Dict) -> bool:
-        """Delete documents by metadata filter."""
+    def _ids_matching(self, filter: Dict) -> List[str]:
+        """Return the ids of the documents with this metadata. The caller holds the lock."""
+        docstore = self.vector_store.docstore
+        return [
+            id_ for id_ in self.vector_store.index_to_docstore_id.values()
+            if all(docstore.search(id_).metadata.get(key) == value for key, value in filter.items())
+        ]
+    
+    def replace_page(self, url: str, documents: List[Document]) -> None:
+        """Store these documents as the page's only content, in place of any earlier version."""
         if not self._initialized:
             self.initialize()
         
-        try:
-            # FAISS doesn't have native delete, so we rebuild without matching docs
-            # This is a workaround - for production, consider using a different vector store
-            logger.warning("FAISS delete_by_metadata is not fully supported, skipping")
-            return False
-        except Exception as e:
-            logger.error(f"Failed to delete documents: {e}")
-            return False
+        with self.lock:
+            old_ids = self._ids_matching({"url": url})
+            self.vector_store.add_documents(documents)
+            if old_ids:
+                self.vector_store.delete(old_ids)
+            self._save_index()
+        
+        logger.info(f"Stored {len(documents)} documents for {url}, replacing {len(old_ids)}")
+    
+    def delete_by_metadata(self, filter: Dict) -> int:
+        """Delete the documents whose metadata has all these values. Returns how many were deleted."""
+        if not filter:
+            raise ValueError("A filter is required to delete documents")
+        if not self._initialized:
+            self.initialize()
+        
+        with self.lock:
+            ids = self._ids_matching(filter)
+            if ids:
+                self.vector_store.delete(ids)
+                self._save_index()
+        
+        logger.info(f"Deleted {len(ids)} documents matching {filter}")
+        return len(ids)
+    
+    def get_urls(self) -> Set[str]:
+        """Return the URL of every page and uploaded document in the store."""
+        if not self._initialized:
+            self.initialize()
+        
+        with self.lock:
+            docstore = self.vector_store.docstore
+            urls = {
+                docstore.search(id_).metadata.get("url")
+                for id_ in self.vector_store.index_to_docstore_id.values()
+            }
+        return urls - {None}
     
     def clear_collection(self):
         """Clear all documents from the collection."""

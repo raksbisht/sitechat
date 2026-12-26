@@ -17,6 +17,7 @@ from loguru import logger
 import numpy as np
 
 from app.config import settings
+from app.core.url_guard import is_page_of_site
 from app.database import get_mongodb, get_vector_store
 from app.services.ollama import get_ollama_service
 from app.models.schemas import ChatResponse, SourceDocument
@@ -41,8 +42,7 @@ def _belongs_to_site(doc: Document, site_url: str, site_id: Optional[str]) -> bo
     url = doc.metadata.get("url", "") or doc.metadata.get("source", "")
     if site_id and url.startswith(f"doc://{site_id}/"):
         return True
-    # Require a boundary, so https://shop.example does not match https://shop.example.evil.test
-    return bool(site_url) and (url == site_url or url.startswith((f"{site_url}/", f"{site_url}?", f"{site_url}#")))
+    return is_page_of_site(url, site_url)
 
 
 class RAGEngine:

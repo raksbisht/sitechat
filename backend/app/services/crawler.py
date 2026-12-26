@@ -16,6 +16,7 @@ from app.database import get_mongodb
 
 MAX_REDIRECTS = 10
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+GONE_STATUSES = (404, 410)
 
 
 class CrawlerService:
@@ -25,6 +26,7 @@ class CrawlerService:
         self.visited_urls: Set[str] = set()
         self.pages: List[Dict] = []
         self.errors: List[str] = []
+        self.gone_urls: Set[str] = set()
         self.job_id: Optional[str] = None
     
     async def crawl(
@@ -51,6 +53,7 @@ class CrawlerService:
         self.visited_urls = set()
         self.pages = []
         self.errors = []
+        self.gone_urls = set()
         self.job_id = job_id
         
         max_pages = max_pages or settings.MAX_PAGES
@@ -68,11 +71,7 @@ class CrawlerService:
         # Queue for BFS crawling
         queue = [start_url]
         
-        async with aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=30),
-            headers={"User-Agent": "SiteChat-Crawler/1.0"},
-            connector=aiohttp.TCPConnector(resolver=PublicOnlyResolver())
-        ) as session:
+        async with self._session() as session:
             while queue and len(self.pages) < max_pages:
                 # Get next URL
                 url = queue.pop(0)
@@ -120,6 +119,42 @@ class CrawlerService:
         logger.info(f"Crawl complete. Total pages: {len(self.pages)}")
         return self.pages
     
+    async def recheck(
+        self,
+        urls: List[str],
+        include_patterns: List[str] = None,
+        exclude_patterns: List[str] = None
+    ) -> List[Dict]:
+        """
+        Fetch pages that an earlier crawl found and this one did not reach.
+        
+        Returns the pages that still exist and match the patterns. Pages the
+        website no longer has are added to `gone_urls`.
+        """
+        include_regex = [re.compile(p) for p in include_patterns or []]
+        exclude_regex = [re.compile(p) for p in exclude_patterns or []]
+        pages = []
+        
+        async with self._session() as session:
+            for url in urls:
+                if url in self.visited_urls:
+                    continue
+                self.visited_urls.add(url)
+                page_data = await self._fetch_page(session, url)
+                if page_data and self._should_crawl(url, include_regex, exclude_regex):
+                    pages.append(page_data)
+                await asyncio.sleep(settings.CRAWL_DELAY)
+        
+        return pages
+    
+    def _session(self) -> aiohttp.ClientSession:
+        """Open a session that can only connect to public addresses."""
+        return aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=30),
+            headers={"User-Agent": "SiteChat-Crawler/1.0"},
+            connector=aiohttp.TCPConnector(resolver=PublicOnlyResolver())
+        )
+    
     @asynccontextmanager
     async def _get(self, session: aiohttp.ClientSession, url: str):
         """GET a URL, following redirects by hand so that every hop is checked."""
@@ -148,6 +183,10 @@ class CrawlerService:
                 elif response.status == 429:
                     logger.warning(f"Rate limited (429) for {url} - site has bot protection")
                     self.errors.append(f"Bot protection/rate limited: {url}")
+                    return None
+                elif response.status in GONE_STATUSES:
+                    logger.info(f"HTTP {response.status} for {url} - page no longer exists")
+                    self.gone_urls.add(url)
                     return None
                 elif response.status != 200:
                     logger.debug(f"HTTP {response.status} for {url}")

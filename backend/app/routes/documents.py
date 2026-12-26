@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Depends, B
 from pydantic import BaseModel
 from loguru import logger
 
-from app.database import get_mongodb, get_vector_store
+from app.database import get_mongodb
 from app.services.document_processor import get_document_processor, DocumentProcessor
 from app.services.indexer import get_indexer_service
 from app.routes.auth import require_auth
@@ -159,7 +159,6 @@ async def index_documents(documents: List[dict], site_id: str):
     """Index uploaded documents into the vector store."""
     mongodb = await get_mongodb()
     indexer = get_indexer_service()
-    vector_store = get_vector_store()
     
     for doc in documents:
         try:
@@ -245,7 +244,6 @@ async def delete_document(
 ):
     """Delete a document from a site."""
     mongodb = await get_mongodb()
-    vector_store = get_vector_store()
     
     # Verify site access
     site = await mongodb.db.sites.find_one({"site_id": site_id})
@@ -264,7 +262,7 @@ async def delete_document(
     # Delete from vector store
     try:
         doc_url = f"doc://{site_id}/{doc_id}"
-        vector_store.delete_by_metadata({"url": doc_url})
+        await get_indexer_service().delete_page_index(doc_url)
     except Exception as e:
         logger.warning(f"Error deleting document vectors: {e}")
     

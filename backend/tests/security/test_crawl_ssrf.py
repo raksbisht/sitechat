@@ -213,7 +213,7 @@ async def client_as():
     db.create_scheduled_crawl_job = AsyncMock(return_value="job1")
     with patch("app.routes.crawl.get_mongodb", AsyncMock(return_value=db)), \
          patch("app.routes.schedule.get_mongodb", AsyncMock(return_value=db)), \
-         patch("app.routes.crawl._crawl_and_index", AsyncMock()) as run_crawl, \
+         patch("app.routes.crawl.run_crawl_job", AsyncMock()) as run_crawl, \
          patch("app.routes.schedule._run_crawl_background", AsyncMock()):
         def build(user):
             app.dependency_overrides.clear()

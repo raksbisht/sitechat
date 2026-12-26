@@ -1,15 +1,13 @@
 """
 Crawl API routes.
 """
-import asyncio
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from loguru import logger
 
 from app.models.schemas import CrawlRequest, CrawlResponse, CrawlStatus, PageInfo
-from app.services.crawler import CrawlerService
+from app.services.site_crawl import run_crawl_job
 from app.services.indexer import IndexerService
-from app.database import get_mongodb, get_vector_store
-from app.config import settings
+from app.database import get_mongodb
 from app.core.url_guard import BlockedUrlError, check_url
 from app.core.site_access import can_manage_site, is_admin
 from app.routes.auth import require_admin, require_auth
@@ -19,50 +17,6 @@ router = APIRouter(prefix="/api/crawl", tags=["Crawl"])
 
 # For routes that act on the pages of every site.
 ADMIN_ONLY = [Depends(require_admin)]
-
-
-async def _crawl_and_index(
-    job_id: str,
-    url: str,
-    max_pages: int,
-    include_patterns: list,
-    exclude_patterns: list
-):
-    """Background task for crawling and indexing."""
-    mongodb = await get_mongodb()
-    
-    try:
-        # Crawl
-        crawler = CrawlerService()
-        pages = await crawler.crawl(
-            start_url=url,
-            max_pages=max_pages,
-            include_patterns=include_patterns,
-            exclude_patterns=exclude_patterns,
-            job_id=job_id
-        )
-        
-        if not pages:
-            await mongodb.update_crawl_job(job_id, status="failed", error="No pages found")
-            return
-        
-        # Index
-        indexer = IndexerService()
-        stats = await indexer.index_pages(pages, job_id=job_id)
-        
-        # Update job status
-        await mongodb.update_crawl_job(
-            job_id,
-            status="completed",
-            pages_crawled=len(pages),
-            pages_indexed=stats["indexed_pages"]
-        )
-        
-        logger.info(f"Crawl job {job_id} completed: {stats}")
-        
-    except Exception as e:
-        logger.error(f"Crawl job {job_id} failed: {e}")
-        await mongodb.update_crawl_job(job_id, status="failed", error=str(e))
 
 
 @router.post("", response_model=CrawlResponse)
@@ -101,7 +55,7 @@ async def start_crawl(
         
         # Start background crawl
         background_tasks.add_task(
-            _crawl_and_index,
+            run_crawl_job,
             job_id,
             body.url,
             body.max_pages,

@@ -13,9 +13,7 @@ import json
 
 from app.config import settings
 from app.database import get_mongodb
-from app.services.crawler import CrawlerService
-from app.services.indexer import IndexerService
-from app.database.vector_store import get_vector_store
+from app.services.site_crawl import run_crawl_job
 from app.routes.auth import get_current_user, require_auth
 from app.services.auth import UserRole
 from app.core.security import generate_sri_hash_for_file, validate_widget_domain, get_request_origin
@@ -91,50 +89,8 @@ def get_embed_url(request: Optional[Request] = None) -> str:
 async def crawl_and_index_site(url: str, site_id: str, max_pages: int = 50):
     """Background task to crawl and index a website."""
     mongodb = await get_mongodb()
-    job_id = None
-    
-    try:
-        logger.info(f"Starting crawl for site: {url} (max {max_pages} pages)")
-        
-        crawler = CrawlerService()
-        indexer = IndexerService()
-        
-        job_id = await mongodb.create_crawl_job(url)
-        pages = await crawler.crawl(
-            start_url=url,
-            max_pages=max_pages,
-            job_id=job_id
-        )
-        
-        if not pages:
-            crawler_errors = crawler.get_stats().get("error_messages", [])
-            error_msg = "No pages found"
-            if crawler_errors:
-                if any("bot protection" in e.lower() or "rate limited" in e.lower() for e in crawler_errors):
-                    error_msg = "Site has bot protection - cannot crawl automatically"
-                elif any("forbidden" in e.lower() for e in crawler_errors):
-                    error_msg = "Site is blocking crawlers (403 Forbidden)"
-                else:
-                    error_msg = f"No pages found: {crawler_errors[0]}"
-            await mongodb.update_crawl_job(job_id, status="failed", error=error_msg)
-            logger.warning(f"No pages found for site: {url} - {error_msg}")
-            return
-        
-        stats = await indexer.index_pages(pages, job_id=job_id)
-        
-        await mongodb.update_crawl_job(
-            job_id,
-            status="completed",
-            pages_crawled=len(pages),
-            pages_indexed=stats.get("indexed_pages", len(pages))
-        )
-        
-        logger.info(f"Completed crawl for site: {url}, indexed {stats.get('indexed_pages', 0)} pages")
-        
-    except Exception as e:
-        logger.error(f"Error crawling site {url}: {e}")
-        if job_id:
-            await mongodb.update_crawl_job(job_id, status="failed", error=str(e))
+    job_id = await mongodb.create_crawl_job(url)
+    await run_crawl_job(job_id, url, max_pages)
 
 
 @router.post("/setup", response_model=SetupResponse)
