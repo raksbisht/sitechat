@@ -55,14 +55,13 @@ loguru>=0.7.2
 # ===========================================
 
 # LLM Providers (optional - install if using)
-# langchain-openai>=1.8.0          # For OpenAI/Azure LLM
+# langchain-openai>=1.8.0          # For OpenAI/Azure LLM and OpenAI embeddings
 # langchain-anthropic>=1.9.0       # For Anthropic models
 
 # Vector Store Providers (optional - install if using)
-# chromadb>=0.4.0                  # For Chroma vector store
-# langchain-pinecone>=0.1.0        # For Pinecone vector store
-# langchain-qdrant>=0.1.0          # For Qdrant vector store
-# qdrant-client>=1.7.0             # Qdrant client
+# chromadb>=1.5.0                  # For Chroma vector store
+# pinecone>=8.0.0                  # For Pinecone vector store
+# qdrant-client>=1.15.0            # For Qdrant vector store
 
 # Cache Providers (optional - install if using)
 # redis>=5.0.0                     # For Redis cache

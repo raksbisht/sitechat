@@ -43,6 +43,9 @@ coverage.xml
 *.py,cover
 .hypothesis/
 
+# Local data: indexes and uploads
+backend/data/
+
 # Logs
 logs/
 *.log

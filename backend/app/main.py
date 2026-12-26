@@ -6,7 +6,7 @@ A production-ready RAG chatbot platform with configurable providers.
 Provider Architecture:
 - LLM: Ollama, OpenAI, Anthropic, Azure (via LangChain)
 - Embeddings: HuggingFace, OpenAI, Ollama (via LangChain)
-- Vector Store: FAISS, Chroma, Pinecone, Qdrant (via LangChain)
+- Vector Store: FAISS, Chroma, Pinecone, Qdrant
 - Database: MongoDB (extensible to PostgreSQL)
 - Storage: Local (extensible to S3, GCS)
 - Cache: Memory (extensible to Redis)
@@ -27,6 +27,7 @@ import os
 
 from app.config import settings
 from app.database import get_mongodb, get_vector_store
+from app.services.indexer import get_indexer_service
 from app.core.security import (
     SecurityHeadersMiddleware,
     RequestValidationMiddleware,
@@ -107,6 +108,9 @@ async def lifespan(app: FastAPI):
         scheduler.set_dependencies(mongodb, _execute_crawl_job)
         await scheduler.start()
         logger.info("Crawl scheduler started")
+        
+        # In the background, because it can take minutes
+        app.state.index_rebuild = asyncio.create_task(get_indexer_service().rebuild_if_empty())
         
         logger.info(f"{settings.APP_NAME} started successfully!")
         

@@ -508,15 +508,17 @@ class MongoDB:
         title: str,
         content: str,
         chunk_count: int = 0,
-        metadata: Dict = None
+        metadata: Dict = None,
+        text: str = None
     ) -> str:
-        """Save a crawled page."""
+        """Save a crawled page. `content` is a preview, and `text` is what the index was made from."""
         result = await self.db.pages.update_one(
             {"url": url},
             {
                 "$set": {
                     "title": title,
                     "content": content,
+                    "text": text,
                     "chunk_count": chunk_count,
                     "metadata": metadata or {},
                     "last_crawled": datetime.utcnow(),
@@ -534,10 +536,14 @@ class MongoDB:
         return await self.db.pages.find_one({"url": url})
     
     async def get_all_pages(self, status: str = None) -> List[Dict]:
-        """Get all pages."""
+        """Get all pages, without their full text."""
         query = {"status": status} if status else {}
-        cursor = self.db.pages.find(query).sort("last_crawled", -1)
+        cursor = self.db.pages.find(query, {"text": 0}).sort("last_crawled", -1)
         return await cursor.to_list(length=1000)
+    
+    async def get_page_urls(self) -> List[str]:
+        """Return the URL of every page and uploaded document."""
+        return [page["url"] async for page in self.db.pages.find({}, {"url": 1})]
     
     async def get_last_crawled(self, urls: List[str]) -> Dict[str, datetime]:
         """Return when each of these pages was last crawled, leaving out unknown pages."""

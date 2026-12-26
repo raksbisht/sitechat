@@ -192,11 +192,9 @@ def test_deleting_needs_an_exact_match(store):
         Document(page_content="one", metadata={"url": "doc://a/1"}),
         Document(page_content="ten", metadata={"url": "doc://a/10"}),
     ])
-    assert store.delete_by_metadata({"url": "doc://a/1"}) == 1
-    assert store.delete_by_metadata({"url": "doc://a/1"}) == 0
+    assert store.delete_page("doc://a/1") == 1
+    assert store.delete_page("doc://a/1") == 0
     assert "ten" in known(store) and "one" not in known(store)
-    with pytest.raises(ValueError):
-        store.delete_by_metadata({})
 
 
 async def test_only_pages_below_the_entered_address_are_crawled(crawl, store, website):

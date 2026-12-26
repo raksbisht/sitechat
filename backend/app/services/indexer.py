@@ -1,6 +1,7 @@
 """
 Indexer service for chunking and storing documents.
 """
+import asyncio
 from typing import List, Dict, Optional
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
@@ -12,6 +13,8 @@ from app.database import get_mongodb, get_vector_store
 
 class IndexerService:
     """Service for indexing documents into the vector store."""
+    
+    PREVIEW_LENGTH = 1000
     
     def __init__(self):
         self.text_splitter = RecursiveCharacterTextSplitter(
@@ -53,13 +56,14 @@ class IndexerService:
                     continue
                 
                 # Add to vector store, replacing what an earlier crawl stored
-                vector_store.replace_page(page["url"], chunks)
+                await asyncio.to_thread(vector_store.replace_page, page["url"], chunks)
                 
                 # Save page metadata to MongoDB
                 await mongodb.save_page(
                     url=page["url"],
                     title=page["title"],
-                    content=page["content"][:1000],  # Store preview
+                    content=page["content"][:self.PREVIEW_LENGTH],
+                    text=page["content"],
                     chunk_count=len(chunks),
                     metadata=page.get("metadata", {})
                 )
@@ -120,28 +124,63 @@ class IndexerService:
         return documents
     
     async def reindex_all(self) -> Dict:
-        """Reindex all pages from MongoDB."""
+        """
+        Make the index again from the saved text, for example with another embedding model.
+        
+        Pages saved by earlier versions have only a preview of their text. They keep
+        what the index has for them, and need a new crawl or upload to be replaced.
+        """
         mongodb = await get_mongodb()
         vector_store = get_vector_store()
+        total_chunks = 0
+        indexed_pages = 0
+        without_text = []
+        errors = []
         
-        # Clear existing vectors
-        vector_store.clear_collection()
+        urls = await mongodb.get_page_urls()
+        for url in urls:
+            page = await mongodb.get_page(url)
+            if not page:
+                continue  # Deleted since the list was made
+            text = page.get("text") or page.get("content", "")
+            if not page.get("text") and len(text) >= self.PREVIEW_LENGTH:
+                without_text.append(url)
+                continue
+            try:
+                chunks = self._create_chunks({"url": url, "title": page["title"], "content": text})
+                if chunks:
+                    await asyncio.to_thread(vector_store.replace_page, url, chunks)
+                    total_chunks += len(chunks)
+                    indexed_pages += 1
+            except Exception as e:
+                errors.append(f"Error indexing {url}: {e}")
+                logger.error(errors[-1])
         
-        # Get all pages from MongoDB
-        pages = await mongodb.get_all_pages()
-        
-        # Re-create page data for indexing
-        page_data = [
-            {
-                "url": p["url"],
-                "title": p["title"],
-                "content": p.get("content", ""),
-                "metadata": p.get("metadata", {})
-            }
-            for p in pages
-        ]
-        
-        return await self.index_pages(page_data)
+        if without_text:
+            logger.warning(
+                f"{len(without_text)} pages were not rebuilt, because their full text is not saved. "
+                f"Crawl or upload them again: {without_text[:20]}"
+            )
+        stats = {
+            "total_pages": len(urls),
+            "indexed_pages": indexed_pages,
+            "total_chunks": total_chunks,
+            "pages_without_text": len(without_text),
+            "errors": errors
+        }
+        logger.info(f"Reindexing complete: {stats}")
+        return stats
+    
+    async def rebuild_if_empty(self) -> None:
+        """Fill the index after a switch to another embedding model or vector store."""
+        try:
+            if await asyncio.to_thread(get_vector_store().get_urls):
+                return
+            if await (await get_mongodb()).get_page_urls():
+                logger.info("The index is empty, so it is made again from the saved pages")
+                await self.reindex_all()
+        except Exception as e:
+            logger.error(f"Rebuilding the index failed: {e}")
     
     async def index_single_page(self, url: str, title: str, content: str) -> int:
         """Index a single page."""
@@ -155,7 +194,7 @@ class IndexerService:
         mongodb = await get_mongodb()
         
         # Delete from vector store
-        vector_store.delete_by_metadata({"url": url})
+        await asyncio.to_thread(vector_store.delete_page, url)
         
         # Delete from MongoDB
         await mongodb.delete_page(url)

@@ -112,10 +112,10 @@ def get_embeddings():
     return factory_get_embeddings()
 
 
-def get_vector_store(site_id: Optional[str] = None):
-    """Get vector store instance from factory."""
-    from app.providers.factory import get_vector_store as factory_get_vector_store
-    return factory_get_vector_store(site_id=site_id)
+def get_vector_store():
+    """Get the vector store instance."""
+    from app.database import get_vector_store as get_shared_vector_store
+    return get_shared_vector_store()
 
 
 # ===========================================

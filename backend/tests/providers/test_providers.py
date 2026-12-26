@@ -1,6 +1,6 @@
 """
 Tests for the provider factory system.
-Tests LLM, Embeddings, and VectorStore provider creation and configuration.
+Tests LLM and Embeddings provider creation and configuration.
 """
 import pytest
 from unittest.mock import MagicMock, patch, AsyncMock
@@ -23,30 +23,6 @@ try:
     HAS_LANGCHAIN_ANTHROPIC = True
 except ImportError:
     HAS_LANGCHAIN_ANTHROPIC = False
-
-try:
-    import langchain_pinecone
-    HAS_LANGCHAIN_PINECONE = True
-except ImportError:
-    HAS_LANGCHAIN_PINECONE = False
-
-try:
-    import langchain_qdrant
-    HAS_LANGCHAIN_QDRANT = True
-except ImportError:
-    HAS_LANGCHAIN_QDRANT = False
-
-try:
-    import pinecone
-    HAS_PINECONE = True
-except ImportError:
-    HAS_PINECONE = False
-
-try:
-    import qdrant_client
-    HAS_QDRANT_CLIENT = True
-except ImportError:
-    HAS_QDRANT_CLIENT = False
 
 
 class TestLLMFactory:
@@ -251,7 +227,8 @@ class TestEmbeddingsFactory:
                 
                 mock_embeddings.assert_called_once_with(
                     model="text-embedding-3-small",
-                    api_key="test-api-key"
+                    api_key="test-api-key",
+                    check_embedding_ctx_length=False
                 )
     
     @pytest.mark.skipif(not HAS_LANGCHAIN_OPENAI, reason="langchain_openai not installed")
@@ -296,7 +273,7 @@ class TestEmbeddingsFactory:
         mock_settings.OLLAMA_BASE_URL = "http://localhost:11434"
         
         with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.embeddings.OllamaEmbeddings") as mock_embeddings:
+            with patch("langchain_ollama.OllamaEmbeddings") as mock_embeddings:
                 from app.providers.factory import get_embeddings, clear_provider_cache
                 clear_provider_cache()
                 
@@ -339,258 +316,6 @@ class TestEmbeddingsFactory:
                 
                 assert emb1 is emb2
                 mock_embeddings.assert_called_once()
-
-
-class TestVectorStoreFactory:
-    """Tests for VectorStore provider factory."""
-    
-    def test_get_vector_store_faiss_provider_new_index(self):
-        """Test FAISS vector store creation with new index."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "faiss"
-        mock_settings.FAISS_INDEX_PATH = "/tmp/test_faiss"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("os.path.exists", return_value=False):
-                with patch("langchain_community.vectorstores.FAISS") as mock_faiss:
-                    from app.providers.factory import get_vector_store, clear_provider_cache
-                    clear_provider_cache()
-                    
-                    mock_faiss.from_texts.return_value = MagicMock()
-                    
-                    vs = get_vector_store(embeddings=mock_embeddings)
-                    
-                    mock_faiss.from_texts.assert_called_once_with(
-                        ["initialization"],
-                        mock_embeddings
-                    )
-    
-    def test_get_vector_store_faiss_provider_existing_index(self):
-        """Test FAISS vector store loading existing index."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "faiss"
-        mock_settings.FAISS_INDEX_PATH = "/tmp/test_faiss"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("os.path.exists", return_value=True):
-                with patch("langchain_community.vectorstores.FAISS") as mock_faiss:
-                    from app.providers.factory import get_vector_store, clear_provider_cache
-                    clear_provider_cache()
-                    
-                    mock_faiss.load_local.return_value = MagicMock()
-                    
-                    vs = get_vector_store(embeddings=mock_embeddings)
-                    
-                    mock_faiss.load_local.assert_called_once_with(
-                        "/tmp/test_faiss",
-                        mock_embeddings,
-                        allow_dangerous_deserialization=True
-                    )
-    
-    def test_get_vector_store_faiss_with_site_id(self):
-        """Test FAISS vector store with site_id for multi-tenant isolation."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "faiss"
-        mock_settings.FAISS_INDEX_PATH = "/tmp/test_faiss"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("os.path.exists", return_value=False):
-                with patch("os.path.join", return_value="/tmp/test_faiss/site123") as mock_join:
-                    with patch("langchain_community.vectorstores.FAISS") as mock_faiss:
-                        from app.providers.factory import get_vector_store, clear_provider_cache
-                        clear_provider_cache()
-                        
-                        mock_faiss.from_texts.return_value = MagicMock()
-                        
-                        vs = get_vector_store(embeddings=mock_embeddings, site_id="site123")
-                        
-                        mock_join.assert_called_with("/tmp/test_faiss", "site123")
-    
-    def test_get_vector_store_chroma_provider(self):
-        """Test Chroma vector store creation."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "chroma"
-        mock_settings.CHROMA_PERSIST_DIR = "/tmp/chroma_db"
-        mock_settings.CHROMA_COLLECTION_NAME = "test_collection"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.vectorstores.Chroma") as mock_chroma:
-                from app.providers.factory import get_vector_store, clear_provider_cache
-                clear_provider_cache()
-                
-                mock_chroma.return_value = MagicMock()
-                
-                vs = get_vector_store(embeddings=mock_embeddings)
-                
-                mock_chroma.assert_called_once_with(
-                    persist_directory="/tmp/chroma_db",
-                    collection_name="test_collection",
-                    embedding_function=mock_embeddings
-                )
-    
-    def test_get_vector_store_chroma_with_site_id(self):
-        """Test Chroma vector store with site_id creates unique collection."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "chroma"
-        mock_settings.CHROMA_PERSIST_DIR = "/tmp/chroma_db"
-        mock_settings.CHROMA_COLLECTION_NAME = "test_collection"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.vectorstores.Chroma") as mock_chroma:
-                from app.providers.factory import get_vector_store, clear_provider_cache
-                clear_provider_cache()
-                
-                mock_chroma.return_value = MagicMock()
-                
-                vs = get_vector_store(embeddings=mock_embeddings, site_id="site456")
-                
-                mock_chroma.assert_called_once_with(
-                    persist_directory="/tmp/chroma_db",
-                    collection_name="test_collection_site456",
-                    embedding_function=mock_embeddings
-                )
-    
-    @pytest.mark.skipif(not HAS_PINECONE or not HAS_LANGCHAIN_PINECONE, reason="pinecone or langchain_pinecone not installed")
-    def test_get_vector_store_pinecone_provider(self):
-        """Test Pinecone vector store creation."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "pinecone"
-        mock_settings.PINECONE_API_KEY = "test-pinecone-key"
-        mock_settings.PINECONE_INDEX = "test-index"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("pinecone.Pinecone") as mock_pc:
-                with patch("langchain_pinecone.PineconeVectorStore") as mock_pinecone_vs:
-                    from app.providers.factory import get_vector_store, clear_provider_cache
-                    clear_provider_cache()
-                    
-                    mock_index = MagicMock()
-                    mock_pc.return_value.Index.return_value = mock_index
-                    mock_pinecone_vs.return_value = MagicMock()
-                    
-                    vs = get_vector_store(embeddings=mock_embeddings)
-                    
-                    mock_pc.assert_called_once_with(api_key="test-pinecone-key")
-                    mock_pinecone_vs.assert_called_once_with(
-                        index=mock_index,
-                        embedding=mock_embeddings,
-                        namespace="default"
-                    )
-    
-    @pytest.mark.skipif(not HAS_PINECONE or not HAS_LANGCHAIN_PINECONE, reason="pinecone or langchain_pinecone not installed")
-    def test_get_vector_store_pinecone_missing_credentials(self):
-        """Test Pinecone provider raises error when credentials are missing."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "pinecone"
-        mock_settings.PINECONE_API_KEY = None
-        mock_settings.PINECONE_INDEX = None
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            from app.providers.factory import get_vector_store, clear_provider_cache
-            clear_provider_cache()
-            
-            with pytest.raises(ValueError, match="PINECONE_API_KEY and PINECONE_INDEX are required"):
-                get_vector_store(embeddings=mock_embeddings)
-    
-    @pytest.mark.skipif(not HAS_QDRANT_CLIENT or not HAS_LANGCHAIN_QDRANT, reason="qdrant_client or langchain_qdrant not installed")
-    def test_get_vector_store_qdrant_provider(self):
-        """Test Qdrant vector store creation."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "qdrant"
-        mock_settings.QDRANT_URL = "http://localhost:6333"
-        mock_settings.QDRANT_API_KEY = "test-qdrant-key"
-        mock_settings.QDRANT_COLLECTION = "test_collection"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("qdrant_client.QdrantClient") as mock_client:
-                with patch("langchain_qdrant.QdrantVectorStore") as mock_qdrant_vs:
-                    from app.providers.factory import get_vector_store, clear_provider_cache
-                    clear_provider_cache()
-                    
-                    mock_client_instance = MagicMock()
-                    mock_client.return_value = mock_client_instance
-                    mock_qdrant_vs.return_value = MagicMock()
-                    
-                    vs = get_vector_store(embeddings=mock_embeddings)
-                    
-                    mock_client.assert_called_once_with(
-                        url="http://localhost:6333",
-                        api_key="test-qdrant-key"
-                    )
-                    mock_qdrant_vs.assert_called_once_with(
-                        client=mock_client_instance,
-                        collection_name="test_collection",
-                        embedding=mock_embeddings
-                    )
-    
-    @pytest.mark.skipif(not HAS_QDRANT_CLIENT or not HAS_LANGCHAIN_QDRANT, reason="qdrant_client or langchain_qdrant not installed")
-    def test_get_vector_store_qdrant_missing_url(self):
-        """Test Qdrant provider raises error when URL is missing."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "qdrant"
-        mock_settings.QDRANT_URL = None
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            from app.providers.factory import get_vector_store, clear_provider_cache
-            clear_provider_cache()
-            
-            with pytest.raises(ValueError, match="QDRANT_URL is required for Qdrant provider"):
-                get_vector_store(embeddings=mock_embeddings)
-    
-    def test_get_vector_store_invalid_provider(self):
-        """Test that invalid vector store provider raises ValueError."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "invalid_provider"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            from app.providers.factory import get_vector_store, clear_provider_cache
-            clear_provider_cache()
-            
-            with pytest.raises(ValueError, match="Unknown vector store provider: invalid_provider"):
-                get_vector_store(embeddings=mock_embeddings)
-    
-    def test_get_vector_store_uses_default_embeddings(self):
-        """Test that vector store uses default embeddings when none provided."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "faiss"
-        mock_settings.FAISS_INDEX_PATH = "/tmp/test_faiss"
-        mock_settings.EMBEDDINGS_PROVIDER = "huggingface"
-        mock_settings.EMBEDDINGS_MODEL = "all-MiniLM-L6-v2"
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("os.path.exists", return_value=False):
-                with patch("langchain_community.vectorstores.FAISS") as mock_faiss:
-                    with patch("langchain_community.embeddings.HuggingFaceEmbeddings") as mock_embeddings:
-                        from app.providers.factory import get_vector_store, clear_provider_cache
-                        clear_provider_cache()
-                        
-                        mock_emb_instance = MagicMock()
-                        mock_embeddings.return_value = mock_emb_instance
-                        mock_faiss.from_texts.return_value = MagicMock()
-                        
-                        vs = get_vector_store()
-                        
-                        mock_embeddings.assert_called_once()
 
 
 class TestProviderCacheManagement:
@@ -700,27 +425,6 @@ class TestProviderConfiguration:
 
 class TestProviderErrorHandling:
     """Tests for provider error handling scenarios."""
-    
-    def test_faiss_load_error_creates_new_index(self):
-        """Test that FAISS load error falls back to creating new index."""
-        mock_settings = MagicMock()
-        mock_settings.VECTOR_STORE_PROVIDER = "faiss"
-        mock_settings.FAISS_INDEX_PATH = "/tmp/test_faiss"
-        
-        mock_embeddings = MagicMock()
-        
-        with patch("app.providers.factory.settings", mock_settings):
-            with patch("os.path.exists", return_value=True):
-                with patch("langchain_community.vectorstores.FAISS") as mock_faiss:
-                    from app.providers.factory import get_vector_store, clear_provider_cache
-                    clear_provider_cache()
-                    
-                    mock_faiss.load_local.side_effect = Exception("Corrupted index")
-                    mock_faiss.from_texts.return_value = MagicMock()
-                    
-                    vs = get_vector_store(embeddings=mock_embeddings)
-                    
-                    mock_faiss.from_texts.assert_called_once()
     
     @pytest.mark.skipif(not HAS_LANGCHAIN_OPENAI, reason="langchain_openai not installed")
     def test_azure_uses_llm_model_as_deployment_fallback(self):

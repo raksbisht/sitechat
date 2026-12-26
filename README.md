@@ -323,7 +323,7 @@ Highlights from the latest platform and dashboard work:
 | **Database** | MongoDB (Motor async driver) |
 | **Vector Store** | FAISS (swappable: Chroma, Pinecone, Qdrant) |
 | **LLM** | LangChain + Ollama/OpenAI/Anthropic/Azure |
-| **Embeddings** | HuggingFace Sentence Transformers |
+| **Embeddings** | HuggingFace Sentence Transformers (swappable: OpenAI, Ollama) |
 | **Auth** | JWT (python-jose), passlib, SlowAPI (rate limiting) |
 | **Frontend** | Vanilla JS, CSS Variables, Chart.js |
 | **Widget** | Standalone JS (obfuscated via javascript-obfuscator) |
@@ -355,11 +355,27 @@ LLM_PROVIDER=openai
 LLM_MODEL=gpt-4o
 OPENAI_API_KEY=sk-xxx
 
-# Example: Switch to Pinecone
+# Example: Use OpenAI embeddings (needs: pip install langchain-openai)
+# For Ollama, use EMBEDDINGS_PROVIDER=ollama and a model such as all-minilm (ollama pull all-minilm)
+EMBEDDINGS_PROVIDER=openai
+EMBEDDINGS_MODEL=text-embedding-3-small
+
+# Example: Switch to Pinecone (needs: pip install pinecone)
+# Create a serverless index first, with the cosine metric and the embedding model's number of
+# dimensions: 384 for all-MiniLM-L6-v2, 1536 for text-embedding-3-small
 VECTOR_STORE_PROVIDER=pinecone
 PINECONE_API_KEY=xxx
 PINECONE_INDEX=sitechat
+
+# Example: Switch to Qdrant (needs: pip install qdrant-client)
+VECTOR_STORE_PROVIDER=qdrant
+QDRANT_URL=http://localhost:6333
+
+# Example: Switch to Chroma (needs: pip install chromadb)
+VECTOR_STORE_PROVIDER=chroma
 ```
+
+**After you change the embeddings or the vector store**, restart the app. It fills the new index from the saved pages and documents in the background, and the old index stays as it was. Pages and documents that were saved before full texts were kept have only a preview, so the log lists them, and you need to crawl or upload them again. An admin can also remake the index at any time with `POST /api/crawl/reindex`.
 
 ## 📁 Project Structure
 

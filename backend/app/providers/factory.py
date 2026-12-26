@@ -2,9 +2,7 @@
 Factory functions for LangChain components.
 Returns the appropriate LangChain class based on configuration.
 """
-import os
 from functools import lru_cache
-from typing import Optional
 from loguru import logger
 
 from app.config import settings
@@ -83,7 +81,9 @@ def get_embeddings():
             raise ValueError("OPENAI_API_KEY is required for OpenAI embeddings")
         return OpenAIEmbeddings(
             model=settings.EMBEDDINGS_MODEL,
-            api_key=settings.OPENAI_API_KEY
+            api_key=settings.OPENAI_API_KEY,
+            # Chunks are far below the model's limit, and counting tokens needs a download.
+            check_embedding_ctx_length=False
         )
     
     elif provider == "huggingface":
@@ -95,7 +95,7 @@ def get_embeddings():
         )
     
     elif provider == "ollama":
-        from langchain_community.embeddings import OllamaEmbeddings
+        from langchain_ollama import OllamaEmbeddings
         return OllamaEmbeddings(
             model=settings.EMBEDDINGS_MODEL,
             base_url=settings.OLLAMA_BASE_URL
@@ -103,96 +103,6 @@ def get_embeddings():
     
     else:
         raise ValueError(f"Unknown embeddings provider: {provider}")
-
-
-def get_vector_store(embeddings=None, site_id: Optional[str] = None):
-    """
-    Factory for vector store - returns LangChain vector store based on config.
-    
-    Supported providers: faiss, chroma, pinecone, qdrant
-    
-    Args:
-        embeddings: Optional embeddings instance. If None, uses get_embeddings()
-        site_id: Optional site ID for multi-tenant isolation
-    """
-    provider = settings.VECTOR_STORE_PROVIDER
-    embeddings = embeddings or get_embeddings()
-    logger.info(f"Initializing vector store provider: {provider}")
-    
-    if provider == "faiss":
-        from langchain_community.vectorstores import FAISS
-        
-        index_path = settings.FAISS_INDEX_PATH
-        if site_id:
-            index_path = os.path.join(index_path, site_id)
-        
-        if os.path.exists(index_path):
-            try:
-                return FAISS.load_local(
-                    index_path,
-                    embeddings,
-                    allow_dangerous_deserialization=True
-                )
-            except Exception as e:
-                logger.warning(f"Could not load FAISS index: {e}, creating new one")
-        
-        return FAISS.from_texts(["initialization"], embeddings)
-    
-    elif provider == "chroma":
-        from langchain_community.vectorstores import Chroma
-        
-        collection_name = settings.CHROMA_COLLECTION_NAME
-        if site_id:
-            collection_name = f"{collection_name}_{site_id}"
-        
-        return Chroma(
-            persist_directory=settings.CHROMA_PERSIST_DIR,
-            collection_name=collection_name,
-            embedding_function=embeddings
-        )
-    
-    elif provider == "pinecone":
-        from langchain_pinecone import PineconeVectorStore
-        from pinecone import Pinecone
-        
-        if not settings.PINECONE_API_KEY or not settings.PINECONE_INDEX:
-            raise ValueError("PINECONE_API_KEY and PINECONE_INDEX are required")
-        
-        pc = Pinecone(api_key=settings.PINECONE_API_KEY)
-        index = pc.Index(settings.PINECONE_INDEX)
-        
-        namespace = site_id or "default"
-        
-        return PineconeVectorStore(
-            index=index,
-            embedding=embeddings,
-            namespace=namespace
-        )
-    
-    elif provider == "qdrant":
-        from langchain_qdrant import QdrantVectorStore
-        from qdrant_client import QdrantClient
-        
-        if not settings.QDRANT_URL:
-            raise ValueError("QDRANT_URL is required for Qdrant provider")
-        
-        client = QdrantClient(
-            url=settings.QDRANT_URL,
-            api_key=settings.QDRANT_API_KEY
-        )
-        
-        collection_name = settings.QDRANT_COLLECTION
-        if site_id:
-            collection_name = f"{collection_name}_{site_id}"
-        
-        return QdrantVectorStore(
-            client=client,
-            collection_name=collection_name,
-            embedding=embeddings
-        )
-    
-    else:
-        raise ValueError(f"Unknown vector store provider: {provider}")
 
 
 def clear_provider_cache():
