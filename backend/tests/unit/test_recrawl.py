@@ -171,6 +171,14 @@ async def test_a_page_left_out_by_the_patterns_is_kept_until_it_is_deleted(crawl
     assert "Old news" not in known(store)
 
 
+async def test_include_patterns_still_follow_the_start_pages_links(crawl, store, website):
+    website.pages.update({"/": (text("Home"), ["/blog/1", "/about"]), "/blog/1": (text("Post"), []),
+                          "/about": (text("About"), [])})
+    result = await crawl(include_patterns=["/blog/*"])
+    assert result["status"] == "completed" and result["pages_indexed"] == 1
+    assert "Post" in known(store) and "Home" not in known(store) and "About" not in known(store)
+
+
 async def test_other_sites_and_uploaded_documents_are_not_touched(crawl, store, website):
     website.pages["/shop"] = (text("Shop"), [])
     others = [f"{website.url}/shopping", "http://other.example/", "doc://site/1"]

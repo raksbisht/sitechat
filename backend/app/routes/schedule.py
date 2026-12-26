@@ -4,14 +4,12 @@ API routes for scheduled crawling management.
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from loguru import logger
 
 from app.database import get_mongodb
 from app.core.site_access import can_manage_site, can_view_site
 from app.routes.auth import require_auth
-from app.services.crawler import CrawlerService
-from app.services.indexer import IndexerService
 from app.services.scheduler import get_scheduler
+from app.services.site_crawl import run_crawl_job
 from app.models.schemas import (
     CrawlScheduleConfig,
     CrawlScheduleUpdate,
@@ -39,50 +37,14 @@ async def _execute_crawl_job(
         target_url=site_url,
         trigger=trigger
     )
-    
-    crawler = CrawlerService()
-    crawler.job_id = job_id
-    
-    try:
-        pages = await crawler.crawl(
-            url=site_url,
-            max_pages=max_pages,
-            include_patterns=include_patterns,
-            exclude_patterns=exclude_patterns
-        )
-        
-        if pages:
-            indexer = IndexerService()
-            indexed_count = await indexer.index_pages(pages, site_id=site_id)
-            
-            await db.update_crawl_job(
-                job_id=job_id,
-                status="completed",
-                pages_crawled=len(pages),
-                pages_indexed=indexed_count
-            )
-            
-            await db.db.crawl_jobs.update_one(
-                {"_id": db.db.crawl_jobs.find_one({"_id": job_id})},
-                {"$set": {"completed_at": datetime.utcnow()}}
-            )
-        else:
-            await db.update_crawl_job(
-                job_id=job_id,
-                status="completed",
-                pages_crawled=0,
-                pages_indexed=0
-            )
-        
-        logger.info(f"Crawl job {job_id} completed for site {site_id}")
-        
-    except Exception as e:
-        logger.error(f"Crawl job {job_id} failed: {e}")
-        await db.update_crawl_job(
-            job_id=job_id,
-            status="failed",
-            error=str(e)
-        )
+    await _run_crawl_background(
+        job_id=job_id,
+        site_url=site_url,
+        site_id=site_id,
+        max_pages=max_pages,
+        include_patterns=include_patterns,
+        exclude_patterns=exclude_patterns
+    )
     
     return job_id
 
@@ -239,46 +201,16 @@ async def _run_crawl_background(
     exclude_patterns: list
 ):
     """Background task to run the crawl."""
-    from bson import ObjectId
+    await run_crawl_job(
+        job_id,
+        site_url,
+        max_pages,
+        include_patterns=include_patterns,
+        exclude_patterns=exclude_patterns
+    )
     
     db = await get_mongodb()
-    crawler = CrawlerService()
-    crawler.job_id = job_id
-    
-    try:
-        pages = await crawler.crawl(
-            url=site_url,
-            max_pages=max_pages,
-            include_patterns=include_patterns,
-            exclude_patterns=exclude_patterns
-        )
-        
-        indexed_count = 0
-        if pages:
-            indexer = IndexerService()
-            indexed_count = await indexer.index_pages(pages, site_id=site_id)
-        
-        await db.update_crawl_job(
-            job_id=job_id,
-            status="completed",
-            pages_crawled=len(pages) if pages else 0,
-            pages_indexed=indexed_count
-        )
-        
-        await db.db.crawl_jobs.update_one(
-            {"_id": ObjectId(job_id)},
-            {"$set": {"completed_at": datetime.utcnow()}}
-        )
-        
-        logger.info(f"Manual crawl job {job_id} completed for site {site_id}")
-        
-    except Exception as e:
-        logger.error(f"Manual crawl job {job_id} failed: {e}")
-        await db.update_crawl_job(
-            job_id=job_id,
-            status="failed",
-            error=str(e)
-        )
+    await db.update_crawl_schedule(site_id, {"last_crawl_at": datetime.utcnow()})
 
 
 @router.get("/api/sites/{site_id}/crawl-history", response_model=CrawlHistoryResponse)

@@ -79,8 +79,9 @@ class CrawlerService:
                 if url in self.visited_urls:
                     continue
                 
-                # Check patterns
-                if not self._should_crawl(url, include_regex, exclude_regex):
+                # Check patterns. The start page is fetched either way, for its links.
+                wanted = self._should_crawl(url, include_regex, exclude_regex)
+                if not wanted and url != start_url:
                     continue
                 
                 self.visited_urls.add(url)
@@ -90,7 +91,8 @@ class CrawlerService:
                     page_data = await self._fetch_page(session, url)
                     
                     if page_data:
-                        self.pages.append(page_data)
+                        if wanted:
+                            self.pages.append(page_data)
                         
                         # Extract links and add to queue
                         links = self._extract_links(page_data["html"], base_domain, url)
@@ -98,15 +100,9 @@ class CrawlerService:
                             if link not in self.visited_urls:
                                 queue.append(link)
                         
-                        # Update job progress
-                        if self.job_id:
-                            mongodb = await get_mongodb()
-                            await mongodb.update_crawl_job(
-                                self.job_id,
-                                pages_crawled=len(self.pages)
-                            )
-                        
                         logger.info(f"Crawled: {url} ({len(self.pages)}/{max_pages})")
+                    
+                    await self._report_progress()
                     
                     # Respect crawl delay
                     await asyncio.sleep(settings.CRAWL_DELAY)
@@ -143,9 +139,16 @@ class CrawlerService:
                 page_data = await self._fetch_page(session, url)
                 if page_data and self._should_crawl(url, include_regex, exclude_regex):
                     pages.append(page_data)
+                await self._report_progress()
                 await asyncio.sleep(settings.CRAWL_DELAY)
         
         return pages
+    
+    async def _report_progress(self) -> None:
+        """Record on the job how many pages were crawled, and that the crawl is still running."""
+        if self.job_id:
+            mongodb = await get_mongodb()
+            await mongodb.update_crawl_job(self.job_id, pages_crawled=len(self.pages))
     
     def _session(self) -> aiohttp.ClientSession:
         """Open a session that can only connect to public addresses."""

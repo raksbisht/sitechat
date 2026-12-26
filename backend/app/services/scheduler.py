@@ -228,10 +228,7 @@ class SchedulerService:
             if self._db:
                 await self._db.update_crawl_schedule(
                     site_id,
-                    {
-                        "last_crawl_at": datetime.utcnow(),
-                        "next_crawl_at": self.get_next_run(site_id)
-                    }
+                    {"next_crawl_at": self.get_next_run(site_id)}
                 )
             
             logger.info(f"Scheduled crawl started for site {site_id}, job_id: {job_id}")
@@ -243,15 +240,15 @@ class SchedulerService:
         """Get APScheduler trigger based on frequency."""
         if frequency == "custom" and custom_cron:
             try:
-                return CronTrigger.from_crontab(custom_cron)
+                return CronTrigger.from_crontab(custom_cron, timezone="UTC")
             except Exception as e:
                 logger.error(f"Invalid cron expression: {custom_cron}, error: {e}")
                 return None
         
         frequency_map = {
-            "daily": CronTrigger(hour=2, minute=0),
-            "weekly": CronTrigger(day_of_week=0, hour=2, minute=0),
-            "monthly": CronTrigger(day=1, hour=2, minute=0),
+            "daily": CronTrigger(hour=2, minute=0, timezone="UTC"),
+            "weekly": CronTrigger(day_of_week="sun", hour=2, minute=0, timezone="UTC"),
+            "monthly": CronTrigger(day=1, hour=2, minute=0, timezone="UTC"),
         }
         
         return frequency_map.get(frequency)

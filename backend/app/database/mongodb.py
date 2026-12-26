@@ -10,6 +10,9 @@ import re
 
 from app.config import settings
 
+# A running crawl updates its job after every page, so one that is silent for this long has stopped.
+CRAWL_JOB_TIMEOUT = timedelta(minutes=15)
+
 
 class MongoDB:
     """MongoDB client for managing conversations, pages, and long-term memory."""
@@ -582,6 +585,8 @@ class MongoDB:
         update = {"updated_at": datetime.utcnow()}
         if status:
             update["status"] = status
+        if status in ("completed", "failed"):
+            update["completed_at"] = update["updated_at"]
         if pages_crawled is not None:
             update["pages_crawled"] = pages_crawled
         if pages_indexed is not None:
@@ -1529,11 +1534,12 @@ class MongoDB:
         return None
 
     async def update_crawl_schedule(self, site_id: str, schedule_config: Dict) -> bool:
-        """Update crawl schedule configuration for a site."""
-        schedule_config["updated_at"] = datetime.utcnow()
+        """Update the given crawl schedule settings of a site, keeping the others."""
+        now = datetime.utcnow()
+        changes = {f"crawl_schedule.{key}": value for key, value in schedule_config.items()}
         result = await self.db.sites.update_one(
             {"site_id": site_id},
-            {"$set": {"crawl_schedule": schedule_config, "updated_at": datetime.utcnow()}}
+            {"$set": {**changes, "crawl_schedule.updated_at": now, "updated_at": now}}
         )
         return result.modified_count > 0
 
@@ -1596,7 +1602,9 @@ class MongoDB:
         site_url = site.get("url")
         job = await self.db.crawl_jobs.find_one({
             "$or": [{"site_id": site_id}, {"target_url": site_url}],
-            "status": "running"
+            "status": "running",
+            # A job that a server restart cut off stays "running" and must not block new crawls.
+            "updated_at": {"$gt": datetime.utcnow() - CRAWL_JOB_TIMEOUT}
         })
         
         if job:
