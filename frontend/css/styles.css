@@ -1381,7 +1381,15 @@ body.is-agent #add-site-btn,
 body.is-agent #empty-add-btn,
 body.is-agent #delete-site,
 body.is-agent #recrawl-site,
-body.is-agent #add-documents-btn {
+body.is-agent #add-documents-btn,
+body.is-agent .detail-stat:has(#detail-docs-count),
+body.is-agent .detail-tab:not([data-tab="training"], [data-tab="embed"], [data-tab="leads"]),
+body.is-agent .leads-config-section,
+body.is-agent .leads-table .btn-danger-ghost,
+body.is-agent #export-conv,
+body.is-agent #delete-conv,
+body.is-agent #export-selected,
+body.is-agent #delete-selected {
     display: none !important;
 }
 

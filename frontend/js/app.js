@@ -29,9 +29,6 @@ const elements = {
     emptyAddBtn: document.getElementById('empty-add-btn'),
     addSiteModal: document.getElementById('add-site-modal'),
     closeModal: document.getElementById('close-modal'),
-    siteDetailsPanel: document.getElementById('site-details-panel'),
-    sidePanelOverlay: document.getElementById('side-panel-overlay'),
-    closeDetailsPanel: document.getElementById('close-details-panel'),
     statMsgsToday: document.getElementById('stat-msgs-today'),
     statAvgMsgs: document.getElementById('stat-avg-msgs'),
     statSatisfaction: document.getElementById('stat-satisfaction'),
@@ -43,8 +40,7 @@ const elements = {
     userName: document.getElementById('user-name'),
     userRole: document.getElementById('user-role'),
     logoutBtn: document.getElementById('logout-btn'),
-    uploadModal: document.getElementById('upload-modal'),
-    documentsList: document.getElementById('documents-list')
+    uploadModal: document.getElementById('upload-modal')
 };
 
 function scheduleInitializeApp() {
@@ -55,6 +51,12 @@ function scheduleInitializeApp() {
     }
 }
 scheduleInitializeApp();
+
+/** A changed password ends the current session, and the server sends a new one. */
+function keepNewSession({ access_token: token, ...user }) {
+    if (token) localStorage.setItem('token', token);
+    return user;
+}
 
 function formatApiErrorDetail(data) {
     if (!data || data.detail == null) return 'Request failed.';
@@ -180,7 +182,7 @@ function runAdminPasswordGate() {
                 }
                 currentUser = {
                     ...currentUser,
-                    ...data,
+                    ...keepNewSession(data),
                     assigned_site_ids: data.assigned_site_ids || [],
                     must_change_password: !!data.must_change_password,
                 };
@@ -213,7 +215,6 @@ async function initializeApp() {
     setupNavigation();
     setupEventListeners();
     setupAnalyticsPeriodButtons();
-    setupCustomizeTabs();
     updateUserUI();
     if (!isDashboardAgent()) {
         loadWhiteLabelConfig();
@@ -384,8 +385,6 @@ function setupEventListeners() {
     elements.addSiteBtn?.addEventListener('click', openAddSiteModal);
     elements.emptyAddBtn?.addEventListener('click', openAddSiteModal);
     elements.closeModal?.addEventListener('click', closeAddSiteModal);
-    elements.closeDetailsPanel?.addEventListener('click', closeSidePanel);
-    elements.sidePanelOverlay?.addEventListener('click', closeSidePanel);
     elements.chatForm?.addEventListener('submit', handleChatSubmit);
     elements.chatInput?.addEventListener('input', updateSendButton);
     elements.chatSiteSelect?.addEventListener('change', handleSiteSelect);
@@ -393,10 +392,10 @@ function setupEventListeners() {
     elements.refreshHealth?.addEventListener('click', checkHealth);
     elements.logoutBtn?.addEventListener('click', logout);
     
-    document.getElementById('copy-detail-embed')?.addEventListener('click', copyDetailEmbed);
     document.getElementById('detail-get-embed-btn')?.addEventListener('click', () => switchToDetailTab('embed'));
     document.getElementById('detail-breadcrumb-sites')?.addEventListener('click', navigateDetailBreadcrumbSites);
     document.getElementById('delete-site')?.addEventListener('click', deleteSite);
+    document.getElementById('recrawl-site')?.addEventListener('click', recrawlSite);
     
     // Source type selection
     document.querySelectorAll('.source-type-card').forEach(card => {
@@ -441,9 +440,7 @@ function setupEventListeners() {
     // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            if (elements.siteDetailsPanel?.classList.contains('active')) {
-                closeSidePanel();
-            } else if (elements.addSiteModal?.classList.contains('active')) {
+            if (elements.addSiteModal?.classList.contains('active')) {
                 closeAddSiteModal();
             } else if (elements.uploadModal?.classList.contains('active')) {
                 closeUploadModal();
@@ -515,7 +512,7 @@ function createSiteListItem(site) {
     
     item.onclick = () => selectSite(site);
     
-    const domain = site.url.replace(/https?:\/\//, '').replace(/\/$/, '');
+    const domain = siteAddress(site);
     const initial = domain.charAt(0).toUpperCase();
     const statusClass = site.status === 'completed' ? 'completed' : site.status;
     const statusText = site.status === 'completed' ? 'Ready' : site.status.charAt(0).toUpperCase() + site.status.slice(1);
@@ -523,8 +520,8 @@ function createSiteListItem(site) {
     item.innerHTML = `
         <div class="site-list-icon">${initial}</div>
         <div class="site-list-info">
-            <div class="site-list-name">${site.name || domain}</div>
-            <div class="site-list-url">${domain}</div>
+            <div class="site-list-name">${escapeHtml(site.name || domain)}</div>
+            <div class="site-list-url">${escapeHtml(domain)}</div>
         </div>
         <span class="site-list-status ${statusClass}">${statusText}</span>
     `;
@@ -568,7 +565,7 @@ function createSiteCard(site) {
         openSiteDetails(site);
     };
     
-    const domain = site.url.replace(/https?:\/\//, '').replace(/\/$/, '');
+    const domain = siteAddress(site);
     const initial = domain.charAt(0).toUpperCase();
     const statusClass = site.status === 'completed' ? 'ready' : site.status;
     const statusText = site.status === 'completed' ? 'Ready' : site.status.charAt(0).toUpperCase() + site.status.slice(1);
@@ -578,7 +575,7 @@ function createSiteCard(site) {
             <div class="site-info">
                 <div class="site-favicon">${initial}</div>
                 <div>
-                    <div class="site-name">${site.name || domain}</div>
+                    <div class="site-name">${escapeHtml(site.name || domain)}</div>
                     <div class="site-url">${domain}</div>
                 </div>
             </div>
@@ -594,7 +591,7 @@ function createSiteCard(site) {
                     <line x1="12" y1="8" x2="12" y2="12"/>
                     <line x1="12" y1="16" x2="12.01" y2="16"/>
                 </svg>
-                <span>${site.error}</span>
+                <span>${escapeHtml(site.error)}</span>
             </div>
         ` : `
             <div class="site-card-stats">
@@ -775,7 +772,7 @@ function renderFileList(filesVar, listId) {
                     </svg>
                 </div>
                 <div class="file-info">
-                    <div class="file-name">${file.name}</div>
+                    <div class="file-name">${escapeHtml(file.name)}</div>
                     <div class="file-size">${size}</div>
                 </div>
                 <button type="button" class="file-remove" onclick="removeFile('${filesVar}', ${idx}, '${listId}')">
@@ -931,7 +928,7 @@ async function handleDocumentsSubmit(e) {
         
         closeAddSiteModal();
         await loadSites();
-        alert(`Successfully uploaded ${uploadResult.total_uploaded} documents!`);
+        showUploadResult(uploadResult);
         
     } catch (error) {
         console.error('Failed to upload documents:', error);
@@ -973,11 +970,13 @@ async function handleBothSubmit(e) {
             const formData = new FormData();
             selectedFilesBoth.forEach(file => formData.append('files', file));
             
-            await fetch(`${API_BASE}/documents/upload/${setupData.site_id}`, {
+            const uploadResponse = await fetch(`${API_BASE}/documents/upload/${setupData.site_id}`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${token}` },
                 body: formData
             });
+            if (!uploadResponse.ok) throw new Error('Failed to upload documents');
+            showUploadResult(await uploadResponse.json());
         }
         
         closeAddSiteModal();
@@ -991,6 +990,12 @@ async function handleBothSubmit(e) {
         submitBtn.classList.remove('loading');
         submitBtn.disabled = false;
     }
+}
+
+/** The address shown for a site; sites made only from documents have no website. */
+function siteAddress(site) {
+    if (site.url.startsWith('docs://')) return 'Documents only';
+    return site.url.replace(/https?:\/\//, '').replace(/\/$/, '');
 }
 
 function generateSiteId(name) {
@@ -1040,7 +1045,7 @@ async function handleExistingUpload(e) {
         
         closeUploadModal();
         await loadSiteDocuments(currentDetailSite.site_id);
-        alert(`Successfully uploaded ${result.total_uploaded} documents!`);
+        showUploadResult(result);
         
     } catch (error) {
         console.error('Failed to upload:', error);
@@ -1055,13 +1060,17 @@ function pollSiteStatus(siteId) {
     const interval = setInterval(async () => {
         try {
             const response = await fetch(`${API_BASE}/embed/status/${siteId}`);
+            if (response.status === 404) {
+                clearInterval(interval);
+                return;
+            }
             const data = await response.json();
             
             if (data.status === 'completed' || data.status === 'failed') {
                 clearInterval(interval);
             }
             
-            await loadSites();
+            await refreshSites();
         } catch (error) {
             console.error('Failed to poll status:', error);
         }
@@ -1071,9 +1080,17 @@ function pollSiteStatus(siteId) {
 let currentDetailSite = null;
 
 const VALID_DETAIL_TABS = [
-    'appearance', 'embed', 'behavior', 'quick-prompts', 'triggers', 'training',
+    'appearance', 'embed', 'behavior', 'quick-prompts', 'triggers', 'documents', 'training',
     'handoff', 'leads', 'security', 'crawling'
 ];
+
+/* Support agents can read a site but not change its settings. styles.css hides the other tabs. */
+const AGENT_DETAIL_TABS = ['training', 'embed', 'leads'];
+
+function allowedDetailTab(tabId) {
+    const tabs = isDashboardAgent() ? AGENT_DETAIL_TABS : VALID_DETAIL_TABS;
+    return tabs.includes(tabId) ? tabId : tabs[0];
+}
 
 const DETAIL_TAB_LABELS = {
     appearance: 'Appearance',
@@ -1081,6 +1098,7 @@ const DETAIL_TAB_LABELS = {
     behavior: 'Behavior',
     'quick-prompts': 'Quick Prompts',
     triggers: 'Triggers',
+    documents: 'Documents',
     training: 'Training',
     handoff: 'Handoff',
     leads: 'Leads',
@@ -1092,9 +1110,7 @@ const SIDEBAR_COLLAPSED_KEY = 'sitechat-sidebar-collapsed';
 
 function getDetailTabFromHash() {
     const raw = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
-    if (!raw) return 'appearance';
-    const tab = raw.split(/[?&]/)[0];
-    return VALID_DETAIL_TABS.includes(tab) ? tab : 'appearance';
+    return allowedDetailTab(raw.split(/[?&]/)[0]);
 }
 
 function clearSiteDetailHash() {
@@ -1134,7 +1150,7 @@ function activateDetailTab(tabId, opts = {}) {
     const panel = document.getElementById('detail-tab-content');
     if (!tabs.length) return;
 
-    const valid = VALID_DETAIL_TABS.includes(tabId) ? tabId : 'appearance';
+    const valid = allowedDetailTab(tabId);
 
     tabs.forEach(t => {
         const on = t.dataset.tab === valid;
@@ -1158,7 +1174,6 @@ function initSiteDetailHashRouting() {
         const sitesView = document.getElementById('sites-view');
         if (!sitesView?.classList.contains('active')) return;
         activateDetailTab(getDetailTabFromHash(), { skipHash: true });
-        updateAppearanceEmbedCode();
         updateWidgetPreview();
     });
 }
@@ -1271,6 +1286,36 @@ function initSidebarCollapse() {
     });
 }
 
+/** Show a site's crawl status and page counts above its settings. */
+function renderSiteStats(site) {
+    const statusEl = document.getElementById('detail-status');
+    if (statusEl) {
+        const statusClass = site.status === 'completed' ? 'ready' : site.status;
+        const statusText = site.status === 'completed' ? 'Ready' : site.status.charAt(0).toUpperCase() + site.status.slice(1);
+        statusEl.innerHTML = `<span class="status-badge ${statusClass}"><span class="dot"></span>${statusText}</span>`;
+    }
+    
+    const pagesEl = document.getElementById('detail-pages');
+    if (pagesEl) pagesEl.textContent = site.pages_crawled || 0;
+    
+    const indexedEl = document.getElementById('detail-indexed');
+    if (indexedEl) indexedEl.textContent = site.pages_indexed || 0;
+    
+    // A knowledge base made only of documents has no website to crawl
+    const recrawlBtn = document.getElementById('recrawl-site');
+    if (recrawlBtn) recrawlBtn.hidden = site.url.startsWith('docs://');
+}
+
+/** Reload the list of sites, and the status of the open one. */
+async function refreshSites() {
+    await loadSites();
+    const site = sites.find(s => s.site_id === currentDetailSite?.site_id);
+    if (site) {
+        currentDetailSite = site;
+        renderSiteStats(site);
+    }
+}
+
 async function openSiteDetails(site) {
     currentDetailSite = site;
 
@@ -1293,26 +1338,12 @@ async function openSiteDetails(site) {
     
     const urlEl = document.getElementById('detail-url-small');
     if (urlEl) {
-        urlEl.textContent = site.url.replace(/https?:\/\//, '');
+        urlEl.textContent = siteAddress(site);
         urlEl.href = site.url;
     }
     
-    const statusEl = document.getElementById('detail-status');
-    if (statusEl) {
-        const statusClass = site.status === 'completed' ? 'ready' : site.status;
-        const statusText = site.status === 'completed' ? 'Ready' : site.status.charAt(0).toUpperCase() + site.status.slice(1);
-        statusEl.innerHTML = `<span class="status-badge ${statusClass}"><span class="dot"></span>${statusText}</span>`;
-    }
-    
-    const pagesEl = document.getElementById('detail-pages');
-    if (pagesEl) pagesEl.textContent = site.pages_crawled || 0;
-    
-    const indexedEl = document.getElementById('detail-indexed');
-    if (indexedEl) indexedEl.textContent = site.pages_indexed || 0;
-    
-    const docs = await loadSiteDocuments(site.site_id);
-    const docsCountEl = document.getElementById('detail-docs-count');
-    if (docsCountEl) docsCountEl.textContent = docs?.length || 0;
+    renderSiteStats(site);
+    if (!isDashboardAgent()) await loadSiteDocuments(site.site_id);
     
     await loadSiteConfig(site.site_id);
 
@@ -1321,39 +1352,9 @@ async function openSiteDetails(site) {
 
     activateDetailTab(getDetailTabFromHash());
 
-    updateAppearanceEmbedCode();
     updateWidgetPreview();
 
     setupDetailTabs();
-    setupQuickActions();
-}
-
-function setupQuickActions() {
-    const recrawlBtn = document.getElementById('recrawl-site');
-    if (recrawlBtn) {
-        recrawlBtn.onclick = recrawlSite;
-    }
-    
-    const addDocsBtn = document.getElementById('add-documents-btn');
-    if (addDocsBtn) {
-        addDocsBtn.onclick = openUploadModal;
-    }
-    
-    const deleteBtn = document.getElementById('delete-site');
-    if (deleteBtn) {
-        deleteBtn.onclick = deleteSite;
-    }
-}
-
-function closeSidePanel() {
-    if (elements.siteDetailsPanel) {
-        elements.siteDetailsPanel.classList.remove('active');
-    }
-    if (elements.sidePanelOverlay) {
-        elements.sidePanelOverlay.classList.remove('active');
-    }
-    document.body.style.overflow = '';
-    document.querySelectorAll('.site-card, .site-list-item').forEach(c => c.classList.remove('active'));
 }
 
 function setupDetailTabs() {
@@ -1387,6 +1388,9 @@ function loadDetailTabContent(tabId) {
             break;
         case 'triggers':
             content = getTriggersTabContent();
+            break;
+        case 'documents':
+            content = getDocumentsTabContent();
             break;
         case 'training':
             renderTrainingTab();
@@ -1425,10 +1429,19 @@ function initTabHandlers(tabId) {
             initQuickPromptsHandlers();
             loadQuickPrompts();
             break;
+        case 'behavior':
+            initBehaviorHandlers();
+            break;
+        case 'documents':
+            document.getElementById('documents-add-btn')?.addEventListener('click', openUploadModal);
+            loadSiteDocuments(currentDetailSite?.site_id);
+            break;
         case 'triggers':
+            setupTriggersEventListeners();
             loadTriggers();
             break;
         case 'handoff':
+            setupHandoffSettingsListeners();
             loadHandoffConfig();
             break;
         case 'security':
@@ -1460,19 +1473,19 @@ function getAppearanceTabContent() {
                 <div class="form-group">
                     <label for="config-color">Primary Color</label>
                     <div class="color-input-wrapper">
-                        <input type="color" id="config-color" value="${primaryColor}" class="color-input">
-                        <input type="text" id="config-color-text" value="${primaryColor}" class="color-text-input">
+                        <input type="color" id="config-color" value="${escapeHtml(primaryColor)}" class="color-input">
+                        <input type="text" id="config-color-text" value="${escapeHtml(primaryColor)}" class="color-text-input">
                     </div>
                 </div>
                 
                 <div class="form-group">
                     <label for="config-title">Chat Title</label>
-                    <input type="text" id="config-title" placeholder="Chat with us" value="${appearance.chat_title || ''}" class="form-input">
+                    <input type="text" id="config-title" placeholder="Chat with us" value="${escapeHtml(appearance.chat_title || '')}" class="form-input">
                 </div>
                 
                 <div class="form-group">
                     <label for="config-welcome">Welcome Message</label>
-                    <textarea id="config-welcome" placeholder="Hi! How can I help you today?" class="form-textarea" rows="2">${appearance.welcome_message || ''}</textarea>
+                    <textarea id="config-welcome" placeholder="Hi! How can I help you today?" class="form-textarea" rows="2">${escapeHtml(appearance.welcome_message)}</textarea>
                 </div>
                 
                 <div class="form-group">
@@ -1493,13 +1506,13 @@ function getAppearanceTabContent() {
                 
                 <div class="form-group" id="custom-branding-group" style="${appearance.hide_branding ? '' : 'display:none'}">
                     <label for="config-custom-branding">Your Branding Text</label>
-                    <input type="text" id="config-custom-branding" placeholder="Powered by Your Company" value="${appearance.custom_branding_text || ''}" class="form-input">
+                    <input type="text" id="config-custom-branding" placeholder="Powered by Your Company" value="${escapeHtml(appearance.custom_branding_text || '')}" class="form-input">
                     <small class="form-help">Leave empty to hide branding completely</small>
                 </div>
                 
                 <div class="form-group" style="${appearance.hide_branding ? '' : 'display:none'}">
                     <label for="config-custom-branding-url">Branding Link URL (optional)</label>
-                    <input type="url" id="config-custom-branding-url" placeholder="https://yourcompany.com" value="${appearance.custom_branding_url || ''}" class="form-input">
+                    <input type="url" id="config-custom-branding-url" placeholder="https://yourcompany.com" value="${escapeHtml(appearance.custom_branding_url || '')}" class="form-input">
                 </div>
                 
                 <div class="form-actions">
@@ -1586,12 +1599,12 @@ function getBehaviorTabContent() {
         <div class="tab-form">
             <div class="form-group">
                 <label for="config-prompt">System Prompt</label>
-                <textarea id="config-prompt" placeholder="You are a helpful assistant..." class="form-textarea" rows="4">${behavior.system_prompt || ''}</textarea>
+                <textarea id="config-prompt" placeholder="You are a helpful assistant..." class="form-textarea" rows="4">${escapeHtml(behavior.system_prompt)}</textarea>
             </div>
             
             <div class="form-group">
-                <label for="config-temperature">Temperature: <span id="temp-value">${behavior.temperature || 0.7}</span></label>
-                <input type="range" id="config-temperature" min="0" max="2" step="0.1" value="${behavior.temperature || 0.7}" class="form-range">
+                <label for="config-temperature">Temperature: <span id="temp-value">${behavior.temperature ?? 0.7}</span></label>
+                <input type="range" id="config-temperature" min="0" max="2" step="0.1" value="${behavior.temperature ?? 0.7}" class="form-range">
                 <div class="range-labels">
                     <span>Precise</span>
                     <span>Creative</span>
@@ -1714,6 +1727,15 @@ function getTriggersTabContent() {
                 </div>
             </div>
             
+            <div class="triggers-empty hidden" id="triggers-empty">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+                <p>No triggers configured</p>
+                <span>Create triggers to proactively engage visitors</span>
+                <button type="button" class="btn btn-sm btn-secondary" id="create-default-triggers">Create Default Triggers</button>
+            </div>
+            
             <div class="triggers-settings" style="margin-top: 20px;">
                 <div class="form-group">
                     <label for="global-cooldown">Cooldown between triggers</label>
@@ -1723,11 +1745,14 @@ function getTriggersTabContent() {
                         <option value="60000">1 minute</option>
                         <option value="300000">5 minutes</option>
                     </select>
+                    <span class="form-hint">Minimum time between showing different triggers</span>
                 </div>
             </div>
         </div>
     `;
 }
+
+const BUSINESS_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 function getHandoffTabContent() {
     return `
@@ -1753,6 +1778,55 @@ function getHandoffTabContent() {
                     <span class="range-value" id="confidence-threshold-value">30%</span>
                 </div>
                 <span class="form-hint">Suggest handoff when AI confidence is below this level</span>
+            </div>
+            
+            <div class="form-divider"></div>
+            
+            <div class="form-group">
+                <label class="toggle-label">
+                    <input type="checkbox" id="business-hours-enabled">
+                    <span class="toggle-switch"></span>
+                    Enable Business Hours
+                </label>
+                <span class="form-hint">Only allow handoffs during specific hours</span>
+            </div>
+            
+            <div class="business-hours-config hidden" id="business-hours-config">
+                <div class="form-group">
+                    <label for="business-timezone">Timezone</label>
+                    <select id="business-timezone" class="form-select">
+                        <option value="UTC">UTC</option>
+                        <option value="America/New_York">Eastern Time (ET)</option>
+                        <option value="America/Chicago">Central Time (CT)</option>
+                        <option value="America/Denver">Mountain Time (MT)</option>
+                        <option value="America/Los_Angeles">Pacific Time (PT)</option>
+                        <option value="Europe/London">London (GMT)</option>
+                        <option value="Europe/Paris">Central European (CET)</option>
+                        <option value="Asia/Kolkata">India (IST)</option>
+                        <option value="Asia/Tokyo">Japan (JST)</option>
+                        <option value="Australia/Sydney">Sydney (AEST)</option>
+                    </select>
+                </div>
+                
+                <div class="business-hours-schedule" id="business-hours-schedule">
+                    ${BUSINESS_DAYS.map(day => `
+                        <div class="schedule-row">
+                            <label class="day-toggle">
+                                <input type="checkbox" data-day="${day}">
+                                <span>${day[0].toUpperCase()}${day.slice(1)}</span>
+                            </label>
+                            <input type="time" class="schedule-start" data-day="${day}" value="09:00" disabled>
+                            <span class="schedule-to">to</span>
+                            <input type="time" class="schedule-end" data-day="${day}" value="17:00" disabled>
+                        </div>
+                    `).join('')}
+                </div>
+                
+                <div class="form-group">
+                    <label for="offline-message">Offline Message</label>
+                    <textarea id="offline-message" class="form-textarea" rows="2"></textarea>
+                    <span class="form-hint">Shown when outside business hours</span>
+                </div>
             </div>
             
             <div class="form-actions">
@@ -1881,7 +1955,7 @@ function getCrawlingTabContent() {
                     <div class="form-group" id="custom-cron-group" style="display: none;">
                         <label for="crawl-custom-cron">Cron Expression</label>
                         <input type="text" id="crawl-custom-cron" placeholder="0 2 * * 0" class="form-input">
-                        <span class="form-hint">Standard cron format: minute hour day month weekday</span>
+                        <span class="form-hint">Standard cron format: minute hour day month weekday. Weekdays run from 0 (Sunday) to 6 (Saturday). Times are in UTC.</span>
                     </div>
                     
                     <div class="form-group">
@@ -1978,12 +2052,6 @@ function getEmbedTabContent() {
     `;
 }
 
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
 function initAppearanceHandlers() {
     const colorInput = document.getElementById('config-color');
     const colorText = document.getElementById('config-color-text');
@@ -2050,13 +2118,6 @@ function initAppearanceHandlers() {
     const resetBtn = document.getElementById('reset-config');
     if (resetBtn) {
         resetBtn.addEventListener('click', resetConfig);
-    }
-    
-    // Initialize appearance embed code and copy button
-    updateAppearanceEmbedCode();
-    const copyAppearanceBtn = document.getElementById('copy-appearance-embed');
-    if (copyAppearanceBtn) {
-        copyAppearanceBtn.addEventListener('click', copyAppearanceEmbed);
     }
     
     // Initialize appearance preview
@@ -2199,7 +2260,7 @@ async function sendPreviewMessage() {
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                     </svg>
                 </div>
-                <div class="preview-bubble" style="color: #ef4444;">Error: ${error.message || 'Failed to get response'}</div>
+                <div class="preview-bubble" style="color: #ef4444;">Error: ${escapeHtml(error.message || 'Failed to get response')}</div>
             `;
             typingMsg.removeAttribute('id');
         }
@@ -2209,7 +2270,27 @@ async function sendPreviewMessage() {
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
 
+function getDocumentsTabContent() {
+    return `
+        <div class="tab-form">
+            <div class="triggers-header">
+                <p class="triggers-description">Files the assistant can use in its answers</p>
+                <button type="button" class="btn btn-sm btn-primary" id="documents-add-btn">Add Documents</button>
+            </div>
+            <div class="documents-list" id="documents-list"></div>
+        </div>
+    `;
+}
+
+/** Tell the user which files were stored and why others were not. */
+function showUploadResult(result) {
+    const failed = result.results.filter(r => !r.success);
+    const stored = `Uploaded ${result.total_uploaded} of ${result.results.length} documents.`;
+    alert([stored, ...failed.map(r => `${r.filename}: ${r.error}`)].join('\n'));
+}
+
 async function loadSiteDocuments(siteId) {
+    if (!siteId) return [];
     try {
         const response = await fetch(`${API_BASE}/documents/${siteId}`, {
             headers: getAuthHeaders()
@@ -2219,6 +2300,8 @@ async function loadSiteDocuments(siteId) {
         
         const data = await response.json();
         renderSiteDocuments(data.documents);
+        const countEl = document.getElementById('detail-docs-count');
+        if (countEl) countEl.textContent = data.documents.length;
         return data.documents || [];
     } catch (error) {
         console.error('Failed to load documents:', error);
@@ -2227,7 +2310,7 @@ async function loadSiteDocuments(siteId) {
 }
 
 function renderSiteDocuments(documents) {
-    const list = elements.documentsList;
+    const list = document.getElementById('documents-list');
     if (!list) return;
     
     if (!documents || documents.length === 0) {
@@ -2262,7 +2345,7 @@ function renderSiteDocuments(documents) {
                     </svg>
                 </div>
                 <div class="file-info">
-                    <div class="file-name">${doc.filename}</div>
+                    <div class="file-name">${escapeHtml(doc.filename)}</div>
                     <div class="file-meta">${doc.word_count?.toLocaleString() || 0} words · ${doc.chunks || 0} chunks</div>
                 </div>
                 <span class="doc-status">${statusIcon}</span>
@@ -2300,10 +2383,6 @@ async function deleteDocument(docId) {
 
 window.deleteDocument = deleteDocument;
 
-function closeDetailsModal() {
-    closeSidePanel();
-}
-
 async function copyDetailEmbed() {
     const code = document.getElementById('detail-embed-code').textContent;
     try {
@@ -2334,8 +2413,7 @@ async function recrawlSite() {
             throw new Error(formatApiErrorDetail(await response.json().catch(() => null)));
         }
         
-        closeDetailsModal();
-        await loadSites();
+        await refreshSites();
         pollSiteStatus(currentDetailSite.site_id);
     } catch (error) {
         console.error('Failed to recrawl:', error);
@@ -2354,12 +2432,13 @@ async function deleteSite() {
     }
     
     try {
-        await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}`, {
+        const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}`, {
             method: 'DELETE',
             headers: getAuthHeaders()
         });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         
-        closeDetailsModal();
+        currentDetailSite = null;
         await loadSites();
     } catch (error) {
         console.error('Failed to delete:', error);
@@ -2443,7 +2522,7 @@ function addMessage(content, type, sources = []) {
         html += `
             <div class="message-sources">
                 <div class="message-sources-title">Sources</div>
-                ${sources.map(s => `<a href="${s.url}" target="_blank" class="source-link">${s.title || s.url}</a>`).join('')}
+                ${sources.map(s => sourceLinkHtml(s, 'source-link')).join('')}
             </div>
         `;
     }
@@ -2475,7 +2554,7 @@ function startNewChat() {
                         <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z"/>
                     </svg>
                 </div>
-                <h3>Chat with ${site?.name || 'this site'}</h3>
+                <h3>Chat with ${escapeHtml(site?.name || 'this site')}</h3>
                 <p>Ask any question about the website content</p>
             </div>
         `;
@@ -2923,10 +3002,10 @@ function formatTimeAgo(date) {
     return date.toLocaleDateString();
 }
 
+/** Make text safe to put in HTML, also inside a quoted attribute. */
 function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(text ?? '').replace(/[&<>"']/g, (c) => entities[c]);
 }
 
 function setupAnalyticsPeriodButtons() {
@@ -2943,90 +3022,6 @@ function setupAnalyticsPeriodButtons() {
 // ==================== Customization Panel ====================
 
 let currentSiteConfig = null;
-
-function setupCustomizeTabs() {
-    const tabsContainer = document.querySelector('.customize-tabs');
-    if (tabsContainer) {
-        tabsContainer.addEventListener('click', (e) => {
-            const tab = e.target.closest('.customize-tab');
-            if (!tab) return;
-            
-            document.querySelectorAll('.customize-tab').forEach(t => t.classList.remove('active'));
-            tab.classList.add('active');
-            
-            const tabId = tab.dataset.tab;
-            document.querySelectorAll('.customize-content').forEach(c => c.classList.add('hidden'));
-            const contentEl = document.getElementById(`customize-${tabId}`);
-            if (contentEl) {
-                contentEl.classList.remove('hidden');
-            }
-        });
-    }
-    
-    // Color input sync with live preview
-    const colorInput = document.getElementById('config-color');
-    const colorTextInput = document.getElementById('config-color-text');
-    
-    if (colorInput && colorTextInput) {
-        colorInput.addEventListener('input', () => {
-            colorTextInput.value = colorInput.value.toUpperCase();
-            updateWidgetPreview();
-        });
-        
-        colorTextInput.addEventListener('input', () => {
-            const value = colorTextInput.value;
-            if (/^#[0-9A-Fa-f]{6}$/.test(value)) {
-                colorInput.value = value;
-                updateWidgetPreview();
-            }
-        });
-    }
-    
-    // Title input with live preview
-    const titleInput = document.getElementById('config-title');
-    if (titleInput) {
-        titleInput.addEventListener('input', updateWidgetPreview);
-    }
-    
-    // Welcome message with live preview
-    const welcomeInput = document.getElementById('config-welcome');
-    if (welcomeInput) {
-        welcomeInput.addEventListener('input', updateWidgetPreview);
-    }
-    
-    // White-label fields with live preview
-    const hideBrandingCheckbox = document.getElementById('config-hide-branding');
-    if (hideBrandingCheckbox) {
-        hideBrandingCheckbox.addEventListener('change', updateWidgetPreview);
-    }
-    
-    const customBrandingInput = document.getElementById('config-custom-branding');
-    if (customBrandingInput) {
-        customBrandingInput.addEventListener('input', updateWidgetPreview);
-    }
-    
-    const customBrandingUrlInput = document.getElementById('config-custom-branding-url');
-    if (customBrandingUrlInput) {
-        customBrandingUrlInput.addEventListener('input', updateWidgetPreview);
-    }
-    
-    // Temperature slider
-    const tempSlider = document.getElementById('config-temperature');
-    const tempValue = document.getElementById('temp-value');
-    
-    if (tempSlider && tempValue) {
-        tempSlider.addEventListener('input', () => {
-            tempValue.textContent = tempSlider.value;
-        });
-    }
-    
-    // Save and Reset buttons
-    document.getElementById('save-config')?.addEventListener('click', saveConfig);
-    document.getElementById('reset-config')?.addEventListener('click', resetConfig);
-    
-    // Appearance embed copy button
-    document.getElementById('copy-appearance-embed')?.addEventListener('click', copyAppearanceEmbed);
-}
 
 function updateWidgetPreview() {
     const color = document.getElementById('config-color')?.value || '#0D9488';
@@ -3109,116 +3104,14 @@ function updateWidgetPreview() {
             }
         }
     }
-    
-    // Update appearance preview (mini preview in appearance tab)
-    updateAppearancePreview(color, darkColor, title, welcome);
 }
 
-function updateAppearancePreview(color, darkColor, title, welcome) {
-    // Update appearance preview header
-    const appearancePreviewHeader = document.getElementById('appearance-preview-header');
-    if (appearancePreviewHeader) {
-        appearancePreviewHeader.style.background = `linear-gradient(135deg, ${color}, ${darkColor})`;
-    }
-    
-    // Update appearance preview title
-    const appearancePreviewTitle = document.getElementById('appearance-preview-title');
-    if (appearancePreviewTitle) {
-        appearancePreviewTitle.textContent = title;
-    }
-    
-    // Update appearance preview welcome message
-    const appearancePreviewWelcome = document.getElementById('appearance-preview-welcome');
-    if (appearancePreviewWelcome) {
-        appearancePreviewWelcome.textContent = welcome;
-    }
-    
-    // Update appearance preview avatar
-    const appearancePreviewAvatar = document.getElementById('appearance-preview-avatar');
-    if (appearancePreviewAvatar) {
-        appearancePreviewAvatar.style.background = `linear-gradient(135deg, ${color}, ${darkColor})`;
-    }
-    
-    // Update appearance preview send button
-    const appearancePreviewSend = document.getElementById('appearance-preview-send');
-    if (appearancePreviewSend) {
-        appearancePreviewSend.style.background = `linear-gradient(135deg, ${color}, ${darkColor})`;
-    }
-    
-    // Update appearance preview branding
-    const appearancePreviewBranding = document.getElementById('appearance-preview-branding');
-    if (appearancePreviewBranding) {
-        const whiteLabelEnabled = document.getElementById('config-hide-branding')?.checked;
-        const customBrandingText = document.getElementById('config-custom-branding')?.value?.trim();
-        const customBrandingUrl = document.getElementById('config-custom-branding-url')?.value;
-        const link = appearancePreviewBranding.querySelector('a');
-        
-        if (whiteLabelEnabled) {
-            if (customBrandingText) {
-                appearancePreviewBranding.classList.remove('hidden');
-                if (link) {
-                    link.innerHTML = customBrandingText;
-                    link.href = customBrandingUrl || '#';
-                }
-            } else {
-                appearancePreviewBranding.classList.add('hidden');
-            }
-        } else {
-            appearancePreviewBranding.classList.remove('hidden');
-            if (link) {
-                link.innerHTML = 'Powered by <strong>SiteChat</strong>';
-                link.href = window.location.origin;
-            }
-        }
-    }
-}
-
-function updateAppearanceEmbedCode() {
-    if (!currentDetailSite) return;
-    
-    const embedCodeEl = document.getElementById('appearance-embed-code');
-    if (!embedCodeEl) return;
-    
-    const baseUrl = window.location.origin;
-    const embedCode = `<script>
-(function() {
-  var s = document.createElement('script');
-  s.src = '${baseUrl}/widget/chatbot.js';
-  s.async = true;
-  s.dataset.siteId = '${currentDetailSite.site_id}';
-  s.dataset.apiUrl = '${baseUrl}';
-  document.head.appendChild(s);
-})();
-<\/script>`;
-    
-    embedCodeEl.textContent = embedCode;
-}
-
-async function copyAppearanceEmbed() {
-    const embedCodeEl = document.getElementById('appearance-embed-code');
-    const copyBtn = document.getElementById('copy-appearance-embed');
-    
-    if (!embedCodeEl) return;
-    
-    try {
-        await navigator.clipboard.writeText(embedCodeEl.textContent);
-        
-        const originalHTML = copyBtn.innerHTML;
-        copyBtn.classList.add('copied');
-        copyBtn.innerHTML = `
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="20 6 9 17 4 12"></polyline>
-            </svg>
-            <span>Copied!</span>
-        `;
-        
-        setTimeout(() => {
-            copyBtn.classList.remove('copied');
-            copyBtn.innerHTML = originalHTML;
-        }, 2000);
-    } catch (error) {
-        console.error('Failed to copy embed code:', error);
-    }
+function initBehaviorHandlers() {
+    const tempSlider = document.getElementById('config-temperature');
+    tempSlider?.addEventListener('input', () => {
+        document.getElementById('temp-value').textContent = tempSlider.value;
+    });
+    document.getElementById('save-config')?.addEventListener('click', saveConfig);
 }
 
 async function loadSiteConfig(siteId) {
@@ -3307,8 +3200,8 @@ function populateConfigForm(config) {
     
     const tempSlider = document.getElementById('config-temperature');
     const tempValue = document.getElementById('temp-value');
-    if (tempSlider) tempSlider.value = behavior.temperature || 0.7;
-    if (tempValue) tempValue.textContent = behavior.temperature || 0.7;
+    if (tempSlider) tempSlider.value = behavior.temperature ?? 0.7;
+    if (tempValue) tempValue.textContent = behavior.temperature ?? 0.7;
     
     const maxTokensInput = document.getElementById('config-max-tokens');
     if (maxTokensInput) maxTokensInput.value = behavior.max_tokens || 500;
@@ -3317,23 +3210,31 @@ function populateConfigForm(config) {
     if (showSourcesCheckbox) showSourcesCheckbox.checked = behavior.show_sources !== false;
 }
 
+/** The settings on the open tab, as a config update. */
 function getConfigFromForm() {
+    const value = (id) => document.getElementById(id)?.value;
+    const checked = (id) => document.getElementById(id)?.checked || false;
+    
+    if (document.getElementById('config-prompt')) {
+        return {
+            behavior: {
+                system_prompt: value('config-prompt'),
+                temperature: parseFloat(value('config-temperature')),
+                max_tokens: parseInt(value('config-max-tokens')) || 500,
+                show_sources: checked('config-show-sources')
+            }
+        };
+    }
     return {
         appearance: {
-            primary_color: document.getElementById('config-color')?.value || '#0D9488',
-            chat_title: document.getElementById('config-title')?.value || 'Chat with us',
-            welcome_message: document.getElementById('config-welcome')?.value || 'Hi! How can I help you today?',
-            bot_avatar_url: null,
-            position: document.getElementById('config-position')?.value || 'bottom-right',
-            hide_branding: document.getElementById('config-hide-branding')?.checked || false,
-            custom_branding_text: document.getElementById('config-custom-branding')?.value || null,
-            custom_branding_url: document.getElementById('config-custom-branding-url')?.value || null
-        },
-        behavior: {
-            system_prompt: document.getElementById('config-prompt')?.value || '',
-            temperature: parseFloat(document.getElementById('config-temperature')?.value) || 0.7,
-            max_tokens: parseInt(document.getElementById('config-max-tokens')?.value) || 500,
-            show_sources: document.getElementById('config-show-sources')?.checked ?? true
+            ...currentSiteConfig?.appearance,
+            primary_color: value('config-color') || '#0D9488',
+            chat_title: value('config-title') || 'Chat with us',
+            welcome_message: value('config-welcome') || 'Hi! How can I help you today?',
+            position: value('config-position') || 'bottom-right',
+            hide_branding: checked('config-hide-branding'),
+            custom_branding_text: value('config-custom-branding') || null,
+            custom_branding_url: value('config-custom-branding-url') || null
         }
     };
 }
@@ -3363,11 +3264,11 @@ async function saveConfig() {
                 saveBtn.disabled = false;
             }, 1500);
         } else {
-            throw new Error('Failed to save');
+            throw new Error(formatApiErrorDetail(await response.json().catch(() => null)));
         }
     } catch (error) {
         console.error('Failed to save config:', error);
-        alert('Failed to save configuration. Please try again.');
+        alert(`Failed to save configuration: ${error.message}`);
         saveBtn.textContent = originalText;
         saveBtn.disabled = false;
     }
@@ -3376,17 +3277,18 @@ async function saveConfig() {
 async function resetConfig() {
     if (!currentDetailSite) return;
     
-    if (!confirm('Are you sure you want to reset the configuration to defaults?')) return;
+    if (!confirm('Are you sure you want to reset the appearance to its defaults?')) return;
     
     try {
-        const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/config/reset`, {
-            method: 'POST',
-            headers: getAuthHeaders()
+        const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/config`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ appearance: {} })
         });
         
         if (response.ok) {
             currentSiteConfig = await response.json();
-            populateConfigForm(currentSiteConfig);
+            loadDetailTabContent('appearance');
         } else {
             throw new Error('Failed to reset');
         }
@@ -3737,7 +3639,7 @@ function renderConversationsList(conversations) {
         const visitorLabel = conv.visitor_name ? `<span class="conv-visitor-name">${escapeHtml(conv.visitor_name)}</span>` : '';
 
         item.innerHTML = `
-            <input type="checkbox" class="conv-checkbox" data-session-id="${conv.session_id}"
+            <input type="checkbox" class="conv-checkbox" data-session-id="${escapeHtml(conv.session_id)}"
                    ${conversationsState.selectedIds.has(conv.session_id) ? 'checked' : ''}>
             ${unreadDot}
             <div class="conv-list-content">
@@ -3785,7 +3687,7 @@ function toggleConversationSelection(sessionId, isSelected) {
     
     updateBulkActionsBar();
     
-    const item = document.querySelector(`.conv-checkbox[data-session-id="${sessionId}"]`)?.closest('.conv-list-item');
+    const item = document.querySelector(`.conv-checkbox[data-session-id="${CSS.escape(sessionId)}"]`)?.closest('.conv-list-item');
     if (item) {
         item.classList.toggle('selected', isSelected);
     }
@@ -3857,7 +3759,7 @@ async function selectConversation(sessionId) {
             headers: getAuthHeaders()
         });
         // Remove unread dot in list
-        const item = document.querySelector(`.conv-checkbox[data-session-id="${sessionId}"]`)?.closest('.conv-list-item');
+        const item = document.querySelector(`.conv-checkbox[data-session-id="${CSS.escape(sessionId)}"]`)?.closest('.conv-list-item');
         if (item) item.querySelector('.conv-unread-dot')?.remove();
     } catch(e) { /* silent */ }
 }
@@ -3991,6 +3893,14 @@ async function loadConversationDetail(sessionId) {
     }
 }
 
+/** A source as a link, or as plain text for uploaded documents and Q&A pairs, which have no page to open. */
+function sourceLinkHtml(source, className) {
+    const title = escapeHtml(source.title || source.url || 'Source');
+    return /^https?:\/\//i.test(source.url || '')
+        ? `<a href="${escapeHtml(source.url)}" target="_blank" rel="noopener" class="${className}">${title}</a>`
+        : `<span class="${className}">${title}</span>`;
+}
+
 function renderTranscript(messages, sessionId = null, siteId = null) {
     const transcript = document.getElementById('conversation-transcript');
     
@@ -4020,7 +3930,7 @@ function renderTranscript(messages, sessionId = null, siteId = null) {
         let sourcesHtml = '';
         if (msg.sources && msg.sources.length > 0 && msg.role === 'assistant') {
             const sourcesItems = msg.sources.slice(0, 3).map(s => 
-                `<a href="${escapeHtml(s.url || '#')}" target="_blank" class="transcript-source-item">${escapeHtml(s.title || s.url || 'Source')}</a>`
+                sourceLinkHtml(s, 'transcript-source-item')
             ).join('');
             sourcesHtml = `
                 <div class="transcript-sources">
@@ -4033,10 +3943,6 @@ function renderTranscript(messages, sessionId = null, siteId = null) {
         // Q&A actions for assistant messages
         let qaActionsHtml = '';
         if (msg.role === 'assistant' && sessionId && siteId && index > 0) {
-            const prevMsg = messages[index - 1];
-            const question = prevMsg && prevMsg.role === 'user' ? prevMsg.content : '';
-            const answer = msg.content;
-            
             if (msg.qa_pair_id) {
                 qaActionsHtml = `
                     <div class="transcript-bubble-actions">
@@ -4049,11 +3955,9 @@ function renderTranscript(messages, sessionId = null, siteId = null) {
                     </div>
                 `;
             } else {
-                const escapedQuestion = escapeHtml(question).replace(/'/g, "\\'").replace(/\n/g, "\\n");
-                const escapedAnswer = escapeHtml(answer).replace(/'/g, "\\'").replace(/\n/g, "\\n");
                 qaActionsHtml = `
                     <div class="transcript-bubble-actions">
-                        <button class="create-qa-btn" onclick="openQAFromConversationModal('${sessionId}', ${index}, '${escapedQuestion}', '${escapedAnswer}', '${siteId}')" title="Create Q&A pair from this response">
+                        <button class="create-qa-btn" title="Create Q&A pair from this response">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M12 2v20M2 12h20"/>
                             </svg>
@@ -4077,6 +3981,12 @@ function renderTranscript(messages, sessionId = null, siteId = null) {
                 ${qaActionsHtml}
             </div>
         `;
+        
+        msgEl.querySelector('.create-qa-btn')?.addEventListener('click', () => {
+            const asked = messages[index - 1];
+            const question = asked.role === 'user' ? asked.content : '';
+            openQAFromConversationModal(sessionId, index, question, msg.content, siteId);
+        });
         
         transcript.appendChild(msgEl);
     });
@@ -4408,18 +4318,20 @@ async function handleDelete() {
     }
     
     try {
+        let response;
         if (sessionIds.length === 1) {
-            await fetch(`${API_BASE}/conversations/${sessionIds[0]}`, {
+            response = await fetch(`${API_BASE}/conversations/${sessionIds[0]}`, {
                 method: 'DELETE',
                 headers: getAuthHeaders()
             });
         } else {
-            await fetch(`${API_BASE}/conversations/bulk-delete`, {
+            response = await fetch(`${API_BASE}/conversations/bulk-delete`, {
                 method: 'POST',
                 headers: getAuthHeaders(),
                 body: JSON.stringify({ session_ids: sessionIds })
             });
         }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         
         conversationsState.selectedIds.clear();
         conversationsState.currentConversation = null;
@@ -4689,6 +4601,7 @@ async function saveQuickPrompts() {
         
     } catch (error) {
         console.error('Failed to save quick prompts:', error);
+        alert('Failed to save quick prompts. Please try again.');
         btn.innerHTML = 'Error - Try Again';
         btn.disabled = false;
         setTimeout(() => {
@@ -4706,32 +4619,31 @@ let triggersState = {
     conditionIndex: 0
 };
 
-function setupTriggersEventListeners() {
-    // Add trigger buttons
-    document.getElementById('add-trigger-btn')?.addEventListener('click', () => openTriggerModal());
-    document.getElementById('add-trigger-empty-btn')?.addEventListener('click', () => openTriggerModal());
-    
-    // Create default triggers
-    document.getElementById('create-default-triggers')?.addEventListener('click', createDefaultTriggers);
-    
-    // Trigger modal
+/** The trigger editor is on the page from the start. */
+function initTriggerModal() {
     document.getElementById('close-trigger-modal')?.addEventListener('click', closeTriggerModal);
     document.getElementById('cancel-trigger')?.addEventListener('click', closeTriggerModal);
     document.getElementById('trigger-form')?.addEventListener('submit', saveTrigger);
-    
-    // Add condition
-    document.getElementById('add-condition-btn')?.addEventListener('click', addConditionRow);
-    
-    // Global cooldown
+    document.getElementById('add-condition-btn')?.addEventListener('click', () => addConditionRow());
+}
+
+document.addEventListener('DOMContentLoaded', initTriggerModal);
+
+/** The rest is drawn each time the Triggers tab opens. */
+function setupTriggersEventListeners() {
+    document.getElementById('add-trigger-btn')?.addEventListener('click', () => openTriggerModal());
+    document.getElementById('create-default-triggers')?.addEventListener('click', createDefaultTriggers);
     document.getElementById('global-cooldown')?.addEventListener('change', async (e) => {
         if (!currentDetailSite) return;
         try {
-            await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/triggers/cooldown?cooldown_ms=${e.target.value}`, {
+            const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/triggers/cooldown?cooldown_ms=${e.target.value}`, {
                 method: 'PUT',
                 headers: getAuthHeaders()
             });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
         } catch (error) {
             console.error('Failed to update cooldown:', error);
+            alert('Failed to save the cooldown. Please try again.');
         }
     });
 }
@@ -5145,98 +5057,6 @@ async function createDefaultTriggers() {
     }
 }
 
-async function loadTriggerAnalytics() {
-    if (!currentDetailSite) return;
-    
-    try {
-        const response = await fetch(`${API_BASE}/analytics/triggers/${currentDetailSite.site_id}?period_days=7`, {
-            headers: getAuthHeaders()
-        });
-        
-        if (!response.ok) return;
-        
-        const data = await response.json();
-        renderTriggerAnalytics(data);
-        
-    } catch (error) {
-        console.error('Failed to load trigger analytics:', error);
-    }
-}
-
-function renderTriggerAnalytics(data) {
-    const container = document.getElementById('customize-triggers');
-    if (!container) return;
-    
-    let analyticsCard = container.querySelector('.trigger-analytics-card');
-    
-    if (data.triggers.length === 0) {
-        if (analyticsCard) analyticsCard.remove();
-        return;
-    }
-    
-    if (!analyticsCard) {
-        analyticsCard = document.createElement('div');
-        analyticsCard.className = 'trigger-analytics-card';
-        container.appendChild(analyticsCard);
-    }
-    
-    const totalClickRate = data.total_shown > 0 
-        ? Math.round((data.total_clicked / data.total_shown) * 100) 
-        : 0;
-    
-    analyticsCard.innerHTML = `
-        <div class="trigger-analytics-header">
-            <h5>Trigger Performance (Last 7 days)</h5>
-        </div>
-        <div class="trigger-stats-grid">
-            <div class="trigger-stat">
-                <span class="trigger-stat-value">${data.total_shown}</span>
-                <span class="trigger-stat-label">Shown</span>
-            </div>
-            <div class="trigger-stat success">
-                <span class="trigger-stat-value">${data.total_clicked}</span>
-                <span class="trigger-stat-label">Clicked</span>
-            </div>
-            <div class="trigger-stat">
-                <span class="trigger-stat-value">${data.total_converted}</span>
-                <span class="trigger-stat-label">Converted</span>
-            </div>
-            <div class="trigger-stat warning">
-                <span class="trigger-stat-value">${totalClickRate}%</span>
-                <span class="trigger-stat-label">Click Rate</span>
-            </div>
-        </div>
-        ${data.triggers.length > 0 ? `
-            <div style="margin-top: 16px;">
-                ${data.triggers.map(t => `
-                    <div class="trigger-perf-row">
-                        <span class="trigger-perf-name">${escapeHtml(t.trigger_name)}</span>
-                        <div class="trigger-perf-bar">
-                            <div class="trigger-perf-fill" style="width: ${t.click_rate}%"></div>
-                        </div>
-                        <span class="trigger-perf-value">${t.click_rate}%</span>
-                    </div>
-                `).join('')}
-            </div>
-        ` : ''}
-    `;
-}
-
-// Initialize triggers when triggers tab is clicked
-document.addEventListener('DOMContentLoaded', () => {
-    setupTriggersEventListeners();
-    
-    document.querySelectorAll('.customize-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            if (tab.dataset.tab === 'triggers' && currentDetailSite) {
-                loadTriggers();
-                loadTriggerAnalytics();
-            }
-        });
-    });
-});
-
-
 // ==================== Human Handoffs ====================
 
 let handoffsState = {
@@ -5317,7 +5137,7 @@ function setHandoffPanelSessionActive(active) {
 
 async function ensureHandoffAgentCatalog() {
     if (handoffsState.agentCatalog != null) return handoffsState.agentCatalog;
-    if (typeof currentUser === 'undefined' || currentUser?.role !== 'admin') return [];
+    if (isDashboardAgent()) return [];
     try {
         const r = await fetch(`${API_BASE}/auth/agents`, { headers: getAuthHeaders() });
         if (!r.ok) return [];
@@ -5333,11 +5153,11 @@ async function populateHandoffAssignSelect(handoff) {
     const row = document.getElementById('handoff-assign-row');
     const sel = document.getElementById('handoff-assign-select');
     if (!row || !sel) return;
-    if (typeof currentUser === 'undefined' || currentUser?.role !== 'admin') {
+    if (isDashboardAgent()) {
         row.classList.add('hidden');
         return;
     }
-    if (handoff.status === 'resolved') {
+    if (!['pending', 'active'].includes(handoff.status)) {
         row.classList.add('hidden');
         return;
     }
@@ -5371,10 +5191,6 @@ async function assignHandoffToAgent(agentId) {
         });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) {
-            if (r.status === 403) {
-                alert('Only admins can assign agents.');
-                return;
-            }
             const d = data.detail;
             const msg = Array.isArray(d) ? d.map(x => x.msg || x).join(', ') : (d || 'Could not assign agent');
             alert(msg);
@@ -5643,7 +5459,7 @@ function renderHandoffQueue() {
                     <span class="handoff-item-time">${formatWaitTime(h.wait_time_seconds)}</span>
                     ${h.assigned_agent_name ? `<span class="handoff-item-agent">${escapeHtml(h.assigned_agent_name)}</span>` : ''}
                 </div>
-                <button type="button" class="handoff-item-accept-btn" data-handoff-id="${h.handoff_id}">
+                <button type="button" class="handoff-item-accept-btn" data-handoff-id="${escapeHtml(h.handoff_id)}">
                     ${acceptIcon}
                     <span class="handoff-item-accept-label">Accept</span>
                 </button>
@@ -5654,7 +5470,7 @@ function renderHandoffQueue() {
             </div>`;
         return `
         <div class="handoff-item ${h.status} ${isOpen ? 'selected' : ''} ${highlight ? 'handoff-item-new' : ''}"
-             data-handoff-id="${h.handoff_id}"
+             data-handoff-id="${escapeHtml(h.handoff_id)}"
              ${isOpen ? 'aria-current="true"' : ''}>
             <div class="handoff-item-header">
                 <span class="handoff-item-visitor">${escapeHtml(h.visitor_name || h.visitor_email || 'Visitor')}</span>
@@ -6090,10 +5906,6 @@ async function populateHandoffSiteFilter() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    setupHandoffSettingsListeners();
-});
-
 // ==================== Handoff Settings Panel ====================
 
 function setupHandoffSettingsListeners() {
@@ -6133,15 +5945,9 @@ function setupHandoffSettingsListeners() {
     if (saveBtn) {
         saveBtn.addEventListener('click', saveHandoffConfig);
     }
-    
-    document.querySelectorAll('.customize-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            if (tab.dataset.tab === 'handoff' && currentDetailSite) {
-                loadHandoffConfig();
-            }
-        });
-    });
 }
+
+let handoffConfig = {};
 
 async function loadHandoffConfig() {
     if (!currentDetailSite) return;
@@ -6153,7 +5959,7 @@ async function loadHandoffConfig() {
         
         if (!response.ok) return;
         
-        const config = await response.json();
+        const config = handoffConfig = await response.json();
         
         const enabledEl = document.getElementById('handoff-enabled');
         const thresholdEl = document.getElementById('confidence-threshold');
@@ -6166,7 +5972,7 @@ async function loadHandoffConfig() {
         if (enabledEl) enabledEl.checked = config.enabled !== false;
         
         if (thresholdEl && thresholdValue) {
-            const threshold = Math.round((config.confidence_threshold || 0.3) * 100);
+            const threshold = Math.round((config.confidence_threshold ?? 0.3) * 100);
             thresholdEl.value = threshold;
             thresholdValue.textContent = `${threshold}%`;
         }
@@ -6226,8 +6032,7 @@ async function saveHandoffConfig() {
         const offlineMessage = document.getElementById('offline-message')?.value || '';
         
         const schedule = {};
-        const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-        days.forEach(day => {
+        BUSINESS_DAYS.forEach(day => {
             const checkbox = document.querySelector(`#business-hours-schedule input[data-day="${day}"]`);
             const startInput = document.querySelector(`#business-hours-schedule .schedule-start[data-day="${day}"]`);
             const endInput = document.querySelector(`#business-hours-schedule .schedule-end[data-day="${day}"]`);
@@ -6240,6 +6045,7 @@ async function saveHandoffConfig() {
         });
         
         const config = {
+            ...handoffConfig,
             enabled,
             confidence_threshold: threshold,
             business_hours: {
@@ -6275,47 +6081,6 @@ async function saveHandoffConfig() {
 // ==================== Security Settings ====================
 
 let securityAllowedDomains = [];
-
-function initSecuritySettings() {
-    const addDomainBtn = document.getElementById('security-add-domain');
-    const domainInput = document.getElementById('security-new-domain');
-    const saveBtn = document.getElementById('save-security-config');
-    const copyBtn = document.getElementById('copy-secure-embed');
-    const rateLimitSlider = document.getElementById('security-rate-limit');
-    const rateLimitValue = document.getElementById('security-rate-limit-value');
-    
-    if (addDomainBtn && domainInput) {
-        addDomainBtn.addEventListener('click', () => addDomain());
-        domainInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                addDomain();
-            }
-        });
-    }
-    
-    if (saveBtn) {
-        saveBtn.addEventListener('click', saveSecurityConfig);
-    }
-    
-    if (copyBtn) {
-        copyBtn.addEventListener('click', copySecureEmbedCode);
-    }
-    
-    if (rateLimitSlider && rateLimitValue) {
-        rateLimitSlider.addEventListener('input', () => {
-            rateLimitValue.textContent = rateLimitSlider.value;
-        });
-    }
-    
-    document.querySelectorAll('.customize-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            if (tab.dataset.tab === 'security' && currentDetailSite) {
-                loadSecurityConfig();
-            }
-        });
-    });
-}
 
 function addDomain() {
     const input = document.getElementById('security-new-domain');
@@ -6354,7 +6119,7 @@ function renderDomainList() {
     container.innerHTML = securityAllowedDomains.map(domain => `
         <span class="domain-tag">
             ${escapeHtml(domain)}
-            <button type="button" class="remove-domain" onclick="removeDomain('${domain}')">
+            <button type="button" class="remove-domain" data-domain="${escapeHtml(domain)}" onclick="removeDomain(this.dataset.domain)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
                     <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -6371,14 +6136,13 @@ async function loadSecurityConfig() {
     initSecurityTabHandlers();
     
     try {
-        const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}`, {
+        const response = await fetch(`${API_BASE}/sites/${currentDetailSite.site_id}/config`, {
             headers: getAuthHeaders()
         });
         
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         
-        const site = await response.json();
-        const security = site.config?.security || {};
+        const { security = {} } = await response.json();
         
         const enforceEl = document.getElementById('security-enforce-domain');
         const referrerEl = document.getElementById('security-require-referrer');
@@ -6397,6 +6161,9 @@ async function loadSecurityConfig() {
         
     } catch (error) {
         console.error('Failed to load security config:', error);
+        // Saving now would replace the stored settings with an empty form
+        const saveBtn = document.getElementById('save-security-config');
+        if (saveBtn) saveBtn.disabled = true;
     }
     
     // Always load embed code (doesn't require auth)
@@ -6547,10 +6314,6 @@ async function saveSecurityConfig() {
         btn.disabled = false;
     }
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-    initSecuritySettings();
-});
 
 // ==================== White-label Settings ====================
 
@@ -6795,7 +6558,7 @@ function initProfileSettings() {
                 return;
             }
             // Update currentUser in memory and sidebar display
-            currentUser = { ...currentUser, ...data };
+            currentUser = { ...currentUser, ...keepNewSession(data) };
             if (data.name) {
                 document.getElementById('user-name').textContent = data.name;
                 document.getElementById('user-avatar').textContent = avatarInitials(data.name);
@@ -7427,7 +7190,7 @@ async function saveCrawlSchedule() {
             body: JSON.stringify(scheduleConfig)
         });
         
-        if (!response.ok) throw new Error('Failed to save crawl schedule');
+        if (!response.ok) throw new Error(formatApiErrorDetail(await response.json().catch(() => null)));
         
         const data = await response.json();
         crawlScheduleConfig = data;
@@ -7440,7 +7203,7 @@ async function saveCrawlSchedule() {
         
     } catch (error) {
         console.error('Failed to save crawl schedule:', error);
-        alert('Failed to save settings. Please try again.');
+        alert(`Failed to save settings: ${error.message}`);
         btn.textContent = originalText;
     } finally {
         btn.disabled = false;
@@ -7471,6 +7234,7 @@ async function triggerCrawlNow() {
         
         updateCrawlStatusBanner(true);
         startCrawlStatusPolling(siteId);
+        refreshSites();
         
         btn.innerHTML = originalHtml;
         
@@ -7524,6 +7288,7 @@ function startCrawlStatusPolling(siteId) {
                 crawlStatusPollInterval = null;
                 
                 await loadCrawlSchedule(siteId);
+                await refreshSites();
             }
             
         } catch (error) {
@@ -7615,51 +7380,9 @@ function formatDuration(seconds) {
     return `${hours}h ${remainMins}m`;
 }
 
-function setupCrawlScheduleListeners() {
-    const enabledToggle = document.getElementById('crawl-schedule-enabled');
-    if (enabledToggle) {
-        enabledToggle.addEventListener('change', () => {
-            toggleCrawlScheduleOptions(enabledToggle.checked);
-        });
-    }
-    
-    const frequencySelect = document.getElementById('crawl-frequency');
-    if (frequencySelect) {
-        frequencySelect.addEventListener('change', () => {
-            toggleCustomCronField(frequencySelect.value === 'custom');
-        });
-    }
-    
-    const saveBtn = document.getElementById('save-crawl-schedule');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', saveCrawlSchedule);
-    }
-    
-    const crawlNowBtn = document.getElementById('crawl-now-btn');
-    if (crawlNowBtn) {
-        crawlNowBtn.addEventListener('click', triggerCrawlNow);
-    }
-    
-    document.querySelectorAll('.customize-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-            if (tab.dataset.tab === 'crawling' && currentDetailSite) {
-                loadCrawlSchedule(currentDetailSite.site_id);
-            }
-        });
-    });
-}
-
-function initCrawlScheduleSettings() {
-    setupCrawlScheduleListeners();
-}
-
 window.loadCrawlSchedule = loadCrawlSchedule;
 window.saveCrawlSchedule = saveCrawlSchedule;
 window.triggerCrawlNow = triggerCrawlNow;
-
-document.addEventListener('DOMContentLoaded', () => {
-    initCrawlScheduleSettings();
-});
 
 // ==================== Lead Management ====================
 
@@ -7702,7 +7425,7 @@ function getLeadsTabContent() {
                 <div class="form-group">
                     <label for="lead-prompt">Lead Capture Prompt</label>
                     <input type="text" id="lead-prompt" class="form-input" 
-                           value="${leadCapture.email_prompt || 'Enter your email to continue'}" 
+                           value="${escapeHtml(leadCapture.email_prompt || 'Enter your email to continue')}" 
                            placeholder="Enter your email to continue">
                 </div>
                 
@@ -7913,10 +7636,10 @@ function renderLeadsTable() {
         
         return `
             <tr data-lead-id="${lead.id}">
-                <td>${lead.email || '<span class="text-muted">—</span>'}</td>
-                <td>${lead.name || '<span class="text-muted">—</span>'}</td>
+                <td>${escapeHtml(lead.email) || '<span class="text-muted">—</span>'}</td>
+                <td>${escapeHtml(lead.name) || '<span class="text-muted">—</span>'}</td>
                 <td>${capturedAt}</td>
-                <td><span class="lead-source-badge ${source}">${source}</span></td>
+                <td><span class="lead-source-badge ${escapeHtml(source)}">${escapeHtml(source)}</span></td>
                 <td>
                     <button class="btn btn-icon btn-danger-ghost" onclick="deleteLead('${lead.id}')" title="Delete">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
