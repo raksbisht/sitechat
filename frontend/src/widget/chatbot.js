@@ -57,6 +57,7 @@
     customBrandingText: null,
     customBrandingUrl: null,
     leadCapture: {},
+    quickPrompts: {},
   };
 
   const sessionId = "widget-" + Math.random().toString(36).substring(2, 15);
@@ -92,7 +93,12 @@
         config.customBrandingUrl = H["appearance"]["custom_branding_url"] || null), H["behavior"] && (config.showSources = H["behavior"]["show_sources"] !== false), 
         injectDynamicThemeStyles(), syncHeaderAndWelcomeText(), updateBrandingFooter();
         config.leadCapture = H["lead_capture"] || {};
+        config.quickPrompts = H["quick_prompts"] || {};
+        quickPrompts.showInWelcome();
         leadForm.chatOpened();
+      } else if (G.status === 403) {
+        // The owner does not allow the widget on this website
+        widgetRoot.remove();
       }
     } catch (I) {
       console["warn"]("Could not fetch site config, using defaults:", I);
@@ -104,6 +110,15 @@
     const H = document["createElement"]("style");
     H["id"] = "sitechat-dynamic-styles", H["textContent"] = "\n      .sitechat-lead-submit { background: " + config.primaryColor + "; }\n      .sitechat-toggle {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -20) + ") !important;\n      }\n      .sitechat-header {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -20) + ") !important;\n      }\n      .sitechat-avatar.bot {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -30) + ") !important;\n        box-shadow: 0 2px 8px " + config.primaryColor + "40 !important;\n      }\n      .sitechat-message.user {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -25) + ") !important;\n        box-shadow: 0 2px 12px " + config.primaryColor + "30 !important;\n      }\n      .sitechat-typing span {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -20) + ") !important;\n      }\n      .sitechat-send {\n        background: linear-gradient(135deg, " + config.primaryColor + ", " + adjustHexColor(config.primaryColor, -20) + ") !important;\n      }\n      .sitechat-welcome-icon {\n        background: linear-gradient(135deg, " + config.primaryColor + "15, " + config.primaryColor + "25) !important;\n      }\n      .sitechat-welcome-icon::before {\n        background: linear-gradient(135deg, " + config.primaryColor + "40, transparent) !important;\n      }\n      .sitechat-welcome-icon svg {\n        color: " + config.primaryColor + " !important;\n      }\n      .sitechat-suggestion:hover {\n        background: " + config.primaryColor + "08 !important;\n        border-color: " + config.primaryColor + "30 !important;\n        color: " + config.primaryColor + " !important;\n      }\n      .sitechat-source-link {\n        color: " + config.primaryColor + " !important;\n        background: linear-gradient(135deg, " + config.primaryColor + "08, " + config.primaryColor + "12) !important;\n        border: 1px solid " + config.primaryColor + "20 !important;\n      }\n      .sitechat-source-link:hover {\n        background: linear-gradient(135deg, " + config.primaryColor + "15, " + config.primaryColor + "20) !important;\n        border-color: " + config.primaryColor + "40 !important;\n        box-shadow: 0 2px 8px " + config.primaryColor + "20 !important;\n      }\n      .sitechat-message.bot code {\n        color: " + config.primaryColor + " !important;\n      }\n      .sitechat-feedback-btn.active {\n        border-color: " + config.primaryColor + "40 !important;\n      }\n    ", 
     document["head"]["appendChild"](H);
+    if (config.position === "bottom-left") H.textContent += `
+      .sitechat-toggle { right: auto !important; left: 24px !important; }
+      @media (min-width: 901px) {
+        .sitechat-window, .sitechat-nudge { right: auto !important; left: 24px !important; }
+      }
+      @media (max-width: 900px) {
+        .sitechat-toggle { left: 12px !important; }
+      }
+    `;
   }
   function injectResponsiveStyles() {
     const G = document["getElementById"]("sitechat-responsive-styles");
@@ -696,6 +711,46 @@
   })), scheduleMobileViewportOffsets();
   let chatOpen = false, welcomeRemoved = false, lastMessageIndex = -1;
 
+  // --- Quick prompts (questions the site owner suggests) ---
+  const quickPrompts = {
+    after: null,
+    list() {
+      const { enabled, prompts, max_display } = config.quickPrompts;
+      if (enabled === false) return [];
+      return (prompts || []).filter((p) => p.enabled !== false && p.text).slice(0, max_display || 4);
+    },
+    fill(container) {
+      container.replaceChildren(
+        ...this.list().map((prompt) => {
+          const button = document.createElement("button");
+          button.className = "sitechat-suggestion";
+          button.dataset.query = prompt.text;
+          button.textContent = prompt.icon ? prompt.icon + " " + prompt.text : prompt.text;
+          return button;
+        })
+      );
+    },
+    /* Replaces the two built-in questions, which stay when the owner has not written any. */
+    showInWelcome() {
+      const container = messagesEl.querySelector(".sitechat-welcome-suggestions");
+      const { enabled, prompts } = config.quickPrompts;
+      if (container && (enabled === false || (prompts || []).length > 0)) this.fill(container);
+    },
+    messageAnswered() {
+      this.clear();
+      if (!config.quickPrompts.show_after_response || this.list().length === 0) return;
+      this.after = document.createElement("div");
+      this.after.className = "sitechat-welcome-suggestions";
+      this.fill(this.after);
+      messagesEl.appendChild(this.after);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    },
+    clear() {
+      if (this.after) this.after.remove();
+      this.after = null;
+    },
+  };
+
   // --- Lead capture (asks for an email and/or name when the site is set up to) ---
   const leadForm = {
     storageKey: "sitechat_lead_" + config.siteId,
@@ -913,6 +968,7 @@
       if (J) J["remove"]();
       welcomeRemoved = true;
     }
+    quickPrompts.clear();
     appendMessage(H, "user");
     if (handoffState.mode === "pending" || handoffState.mode === "active") {
       const K = await handoff["sendMessage"](H);
@@ -931,8 +987,15 @@
           session_id: sessionId,
           site_id: config.siteId
         })
-      }), M = await L["json"]();
+      });
+      if (!L.ok) {
+        typingRow.remove();
+        appendMessage(L.status === 429 ? "You are sending messages too quickly. Please wait a minute and try again." : "Sorry, something went wrong. Please try again.", "bot");
+        return;
+      }
+      const M = await L["json"]();
       typingRow["remove"](), appendMessage(M["answer"] || M["response"] || "No response", "bot", M["sources"]), M["suggest_handoff"] && showHandoffSuggestion(M["handoff_reason"]);
+      quickPrompts.messageAnswered();
       leadForm.messageAnswered();
     } catch (N) {
       typingRow["remove"](), appendMessage("Sorry, something went wrong. Please try again.", "bot");
@@ -947,6 +1010,14 @@
       H["remove"]();
     }), messagesEl["appendChild"](H), messagesEl["scrollTop"] = messagesEl["scrollHeight"];
   }
+  /* Uploaded documents and trained answers have no page to open, so they are shown without a link. */
+  function sourceHtml(source) {
+    const title = escapeHtml(source.title || "Source");
+    if (!/^https?:\/\//i.test(source.url || "")) return '<span class="sitechat-source-link">' + title + "</span>";
+    const url = escapeHtml(source.url).replace(/"/g, "&quot;");
+ const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+    return '<a href="' + url + '" target="_blank" rel="noopener" class="sitechat-source-link" title="' + url + '">' + icon + title + "</a>";
+  }
   function appendMessage(G, H, I = []) {
     lastMessageIndex++;
     const msgIndex = lastMessageIndex, K = document["createElement"]("div");
@@ -959,9 +1030,9 @@
     const N = document["createElement"]("div");
     N["className"] = "sitechat-message " + H;
     let O = G;
-    H === "bot" && (O = markdownToHtml(G));
+    O = H === "bot" ? markdownToHtml(G) : escapeHtml(G);
     let P = O;
-    config.showSources && I && I["length"] > 0 && (P += '\n        <div class="sitechat-sources">\n          <div class="sitechat-sources-label">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>\n              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>\n            </svg>\n            Sources\n          </div>\n          <div class="sitechat-sources-list">\n            ' + I["map"](R => '\n              <a href="' + R["url"] + '" target="_blank" class="sitechat-source-link" title="' + R["url"] + '">\n                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>\n                  <polyline points="15 3 21 3 21 9"/>\n                  <line x1="10" y1="14" x2="21" y2="3"/>\n                </svg>\n                ' + (R["title"] || "Source") + "\n              </a>\n            ")["join"]("") + "\n          </div>\n        </div>\n      ");
+    config.showSources && I && I["length"] > 0 && (P += '\n        <div class="sitechat-sources">\n          <div class="sitechat-sources-label">\n            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">\n              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>\n              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>\n            </svg>\n            Sources\n          </div>\n          <div class="sitechat-sources-list">\n            ' + I["map"](sourceHtml)["join"]("") + "\n          </div>\n        </div>\n      ");
     N["innerHTML"] = P, M["appendChild"](N);
     const Q = document["createElement"]("div");
     Q["className"] = "sitechat-message-time", Q["textContent"] = (new Date)["toLocaleTimeString"]([], {
