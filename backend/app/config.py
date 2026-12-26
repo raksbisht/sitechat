@@ -212,6 +212,14 @@ class Settings(BaseSettings):
     # ===========================================
     MAX_PAGES: int = 100
     CRAWL_DELAY: float = 1.0
+    # The crawler refuses private, loopback and link-local addresses. List hostnames or IPs
+    # here (comma-separated) only if you need to crawl an internal site.
+    CRAWL_ALLOWED_PRIVATE_HOSTS: str = ""
+    
+    @property
+    def crawl_allowed_private_hosts(self) -> List[str]:
+        """Parse CRAWL_ALLOWED_PRIVATE_HOSTS into a list."""
+        return [h.strip().lower() for h in self.CRAWL_ALLOWED_PRIVATE_HOSTS.split(",") if h.strip()]
     
     # ===========================================
     # Rate limiting

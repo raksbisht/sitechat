@@ -589,8 +589,8 @@ Full documentation available at `/api/docs` (Swagger UI) when running the server
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/crawl` | Start website crawl |
-| GET | `/api/crawl/status/{site_id}` | Check crawl status |
+| POST | `/api/crawl` | Start website crawl (admin only) |
+| GET | `/api/crawl/status/{job_id}` | Check crawl status (admin only) |
 | GET | `/api/sites/{site_id}/crawl-schedule` | Get schedule config |
 | PUT | `/api/sites/{site_id}/crawl-schedule` | Update schedule |
 | POST | `/api/sites/{site_id}/crawl-now` | Trigger immediate crawl |
@@ -765,7 +765,17 @@ Security headers are automatically added in production:
 - `Content-Security-Policy` - Controls resource loading
 - `Referrer-Policy` - Controls referrer information
 
-### 6. Widget Security
+### 6. Crawler Network Access
+
+The crawler refuses private, loopback, link-local and cloud metadata addresses, including after redirects. To crawl an internal site, list its hostname or IP:
+
+```bash
+CRAWL_ALLOWED_PRIVATE_HOSTS=intranet.example.com
+```
+
+Anyone who can add a site can then crawl every port on those hosts, so keep the list short.
+
+### 7. Widget Security
 
 Secure your embeddable chat widget:
 
@@ -821,7 +831,7 @@ Restrict where your widget can be embedded:
 | `GET /api/embed/script/{site_id}` | Get embed code with optional SRI |
 | `GET /api/embed/security/{site_id}` | Get security info (SRI hash, allowed domains) |
 
-### 7. Additional Recommendations
+### 8. Additional Recommendations
 
 - **HTTPS**: Always use HTTPS in production (configure via reverse proxy)
 - **Database**: Use authentication for MongoDB (`MONGODB_URL=mongodb://user:pass@host:27017`)
