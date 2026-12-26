@@ -137,7 +137,7 @@ Highlights from the latest platform and dashboard work:
 
 ### Human handoff and widget
 
-- **Visitor abandon** — `POST /api/handoff/{handoff_id}/abandon` (public, rate-limited) marks a handoff abandoned when the visitor leaves; body includes `session_id` for verification. The embeddable widget calls this on unload/navigation where possible (including `sendBeacon`).
+- **Visitor abandon** — `POST /api/handoff/{handoff_id}/abandon` (public, rate-limited) marks a handoff abandoned when the visitor leaves; body includes `session_id` for verification. The embeddable widget calls this when the visitor leaves the page, where the browser allows it.
 - **Re-request signal** — If a visitor requests a human again while the request is still **pending**, the server bumps `visitor_queue_signals` and updates the row so the agent queue and **SSE** stream can highlight “still waiting / nudge” behavior.
 - **Agent queue visibility** — Support agents see **unassigned** items (open pool) plus handoffs **assigned to them**. Admins and site owners still see the full queue for the site(s). SSE uses the same rules and includes queue row identity (including signals) so updates propagate reliably.
 - **Abandoned handoffs** — Messaging, assignment, and status changes are rejected appropriately once a session is abandoned.
@@ -743,6 +743,8 @@ JWT_SECRET=<generated-64-character-secret>
 CORS_ORIGINS=https://yourdomain.com,https://app.yourdomain.com
 TRUSTED_HOSTS=yourdomain.com,app.yourdomain.com
 ```
+
+These are the origins that may use the whole API, such as a dashboard on another domain. You don't need to list the websites that embed the widget: any website can load it and make the requests it needs, none of which use a login.
 
 ### 4. Set Strong Admin Credentials
 

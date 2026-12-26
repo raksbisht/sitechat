@@ -1,6 +1,7 @@
 """
 Tests for handoff API endpoints.
 """
+import json
 import pytest
 from unittest.mock import AsyncMock
 from datetime import datetime, timedelta
@@ -377,6 +378,24 @@ class TestAbandonHandoffPublic:
             handoff_id=sample_handoff_data["handoff_id"],
             status="abandoned",
         )
+
+    @pytest.mark.asyncio
+    async def test_abandon_as_plain_text_from_a_closing_page(self, client, mock_mongodb, sample_handoff_data):
+        mock_mongodb.get_handoff_session = AsyncMock(return_value=sample_handoff_data)
+        mock_mongodb.update_handoff_status = AsyncMock(
+            return_value={**sample_handoff_data, "status": "abandoned"}
+        )
+        url = f"/api/handoff/{sample_handoff_data['handoff_id']}/abandon"
+        headers = {"Content-Type": "text/plain;charset=UTF-8"}
+
+        response = await client.post(
+            url, content=json.dumps({"session_id": sample_handoff_data["session_id"]}), headers=headers
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "abandoned"
+
+        assert (await client.post(url, content="not json", headers=headers)).status_code == 422
+        assert (await client.post(url, content="{}", headers=headers)).status_code == 422
 
     @pytest.mark.asyncio
     async def test_abandon_wrong_session_forbidden(self, client, mock_mongodb, sample_handoff_data):

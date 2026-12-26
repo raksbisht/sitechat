@@ -7,7 +7,9 @@ import html
 from typing import Optional
 from fastapi import Request, HTTPException, status
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from loguru import logger
 
 from app.config import settings
@@ -81,6 +83,47 @@ class RequestValidationMiddleware(BaseHTTPMiddleware):
             )
         
         return await call_next(request)
+
+
+# ===========================================
+# CORS
+# ===========================================
+
+# What the widget loads and calls from a customer's website.
+_WIDGET_PATHS = re.compile(
+    r"/widget/.+"
+    r"|/api/chat(/stream|/feedback)?"
+    r"|/api/widget/[^/]+/triggers(/event)?"
+    r"|/api/sites/[^/]+/(config|quick-prompts|business-hours|handoff/availability)"
+    r"|/api/leads(/check/[^/]+/[^/]+)?"
+    r"|/api/handoff(/[^/]+/(messages|abandon))?"
+)
+
+
+class WidgetCORSMiddleware:
+    """
+    CORS that lets the widget run on any website, so that adding a site needs no server change.
+    
+    Origins in CORS_ORIGINS can use the whole API. Other origins can only make the
+    widget's own requests, which need no login, and never with cookies or a token.
+    """
+    
+    def __init__(self, app, **cors_options):
+        self.default = CORSMiddleware(app, **cors_options)
+        self.widget = CORSMiddleware(
+            app,
+            allow_origins=["*"],
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type"],
+        )
+    
+    async def __call__(self, scope, receive, send):
+        handler = self.default
+        if scope["type"] == "http" and _WIDGET_PATHS.fullmatch(scope["path"]):
+            origin = Headers(scope=scope).get("origin")
+            if not origin or not self.default.is_allowed_origin(origin):
+                handler = self.widget
+        await handler(scope, receive, send)
 
 
 # ===========================================

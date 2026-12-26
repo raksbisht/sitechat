@@ -14,7 +14,6 @@ Provider Architecture:
 import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
@@ -31,6 +30,7 @@ from app.database import get_mongodb, get_vector_store
 from app.core.security import (
     SecurityHeadersMiddleware,
     RequestValidationMiddleware,
+    WidgetCORSMiddleware,
     log_security_warnings,
     get_client_ip
 )
@@ -159,9 +159,9 @@ if settings.is_production and settings.TRUSTED_HOSTS != "*":
         allowed_hosts=settings.trusted_hosts_list
     )
 
-# 4. CORS middleware - using configurable origins
+# 4. CORS middleware - configurable origins, plus any website for the widget
 app.add_middleware(
-    CORSMiddleware,
+    WidgetCORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_origin_regex=settings.cors_origin_regex,
     allow_credentials=settings.CORS_ALLOW_CREDENTIALS,

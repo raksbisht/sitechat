@@ -613,19 +613,13 @@
       const Hid = handoffState.handoffId;
       const abandonUrl = config.apiUrl + "/api/handoff/" + encodeURIComponent(Hid) + "/abandon";
       const abandonBody = JSON.stringify({ session_id: sessionId });
-      if (
-        !(
-          navigator.sendBeacon &&
-          navigator.sendBeacon(abandonUrl, new Blob([abandonBody], { type: "application/json" }))
-        )
-      ) {
-        fetch(abandonUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: abandonBody,
-          keepalive: true,
-        }).catch(() => {});
-      }
+      // Sent as plain text: a cross-site JSON request needs a preflight, which browsers drop
+      // while the page is closing. sendBeacon would add credentials, which widget requests may not use.
+      fetch(abandonUrl, {
+        method: "POST",
+        body: abandonBody,
+        keepalive: true,
+      }).catch(() => {});
     }
   });
   // --- Base layout CSS + widget DOM (self-contained widget bubble) ---

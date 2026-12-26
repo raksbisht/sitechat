@@ -4,7 +4,9 @@ Human Handoff API Routes.
 import asyncio
 import json
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from typing import Optional, List
 from datetime import datetime
 from loguru import logger
@@ -182,12 +184,20 @@ async def send_visitor_message(
     return {"success": True, "message": message}
 
 
+async def read_abandon_request(request: Request) -> HandoffAbandonRequest:
+    """Read the JSON body whatever its content type: a closing page can only send plain text."""
+    try:
+        return HandoffAbandonRequest.model_validate_json(await request.body())
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_context=False, include_url=False))
+
+
 @router.post("/api/handoff/{handoff_id}/abandon")
 @limiter.limit("10/minute")
 async def abandon_handoff_public(
     request: Request,
     handoff_id: str,
-    body: HandoffAbandonRequest,
+    body: HandoffAbandonRequest = Depends(read_abandon_request),
 ):
     """
     Mark a handoff as abandoned when the visitor leaves (closes widget or navigates away).
