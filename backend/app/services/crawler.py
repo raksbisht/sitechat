@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from loguru import logger
 
 from app.config import settings
-from app.core.url_guard import BlockedUrlError, PublicOnlyResolver, check_url
+from app.core.url_guard import BlockedUrlError, PublicOnlyResolver, check_url, is_page_of_site, page_key
 from app.database import get_mongodb
 
 MAX_REDIRECTS = 10
@@ -39,6 +39,9 @@ class CrawlerService:
     ) -> List[Dict]:
         """
         Crawl a website starting from the given URL.
+        
+        Only the start URL and pages below it are crawled, because chat answers for a
+        site use no other pages.
         
         Args:
             start_url: The starting URL to crawl
@@ -68,15 +71,18 @@ class CrawlerService:
         parsed_start = urlparse(start_url)
         base_domain = f"{parsed_start.scheme}://{parsed_start.netloc}"
         
+        site_url = start_url.rstrip("/")
+        
         # Queue for BFS crawling
         queue = [start_url]
+        fetched_keys: Set[str] = set()
         
         async with self._session() as session:
             while queue and len(self.pages) < max_pages:
                 # Get next URL
                 url = queue.pop(0)
                 
-                if url in self.visited_urls:
+                if url in self.visited_urls or page_key(url) in fetched_keys:
                     continue
                 
                 # Check patterns. The start page is fetched either way, for its links.
@@ -91,13 +97,14 @@ class CrawlerService:
                     page_data = await self._fetch_page(session, url)
                     
                     if page_data:
+                        fetched_keys.add(page_key(url))
                         if wanted:
                             self.pages.append(page_data)
                         
                         # Extract links and add to queue
                         links = self._extract_links(page_data["html"], base_domain, url)
                         for link in links:
-                            if link not in self.visited_urls:
+                            if link not in self.visited_urls and is_page_of_site(link, site_url):
                                 queue.append(link)
                         
                         logger.info(f"Crawled: {url} ({len(self.pages)}/{max_pages})")

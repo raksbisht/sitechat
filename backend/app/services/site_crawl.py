@@ -6,7 +6,7 @@ from typing import Dict, List
 from loguru import logger
 
 from app.config import settings
-from app.core.url_guard import is_page_of_site
+from app.core.url_guard import is_page_of_site, page_key
 from app.database import get_mongodb, get_vector_store
 from app.services.crawler import CrawlerService
 from app.services.indexer import IndexerService
@@ -46,6 +46,13 @@ async def run_crawl_job(
         
         indexer = IndexerService()
         stats = await indexer.index_pages(pages, job_id=job_id)
+        
+        # An earlier crawl may have stored a page twice, with and without the final slash.
+        crawled = {page["url"] for page in pages}
+        crawled_keys = {page_key(page_url) for page_url in crawled}
+        for page_url in get_vector_store().get_urls():
+            if page_key(page_url) in crawled_keys and page_url not in crawled:
+                await indexer.delete_page_index(page_url)
         
         others = await _stored_pages_not_visited(url, crawler)
         await indexer.index_pages(await crawler.recheck(others, include_patterns, exclude_patterns))

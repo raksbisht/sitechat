@@ -13,6 +13,45 @@ from apscheduler.jobstores.base import JobLookupError
 from loguru import logger
 
 
+_WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def _weekday_names(field: str) -> str:
+    """
+    Turn a cron weekday field into a list of names.
+    
+    Cron counts from Sunday (0 or 7), APScheduler from Monday, so numbers cannot be passed on.
+    """
+    def number(day: str) -> int:
+        return _WEEKDAYS.index(day.lower()) if day.lower() in _WEEKDAYS else int(day)
+    
+    if field == "*":
+        return field
+    days = set()
+    for part in field.split(","):
+        span, _, step = part.partition("/")
+        first, _, last = ("0-6" if span == "*" else span).partition("-")
+        start = number(first)
+        end = number(last) if last else (6 if step else start)
+        if end < start:  # For example fri-mon
+            end += 7
+        if not 0 <= start <= 7 or end > 13:
+            raise ValueError(f"Invalid weekday: {part}")
+        days.update(day % 7 for day in range(start, end + 1, int(step or 1)))
+    return ",".join(_WEEKDAYS[day] for day in sorted(days))
+
+
+def cron_trigger(expression: str) -> CronTrigger:
+    """Return the trigger for a standard five-field cron expression, in UTC. Raises ValueError."""
+    fields = expression.split()
+    if len(fields) != 5:
+        raise ValueError(f"Expected 5 fields, got {len(fields)}")
+    minute, hour, day, month, weekday = fields
+    return CronTrigger(
+        minute=minute, hour=hour, day=day, month=month, day_of_week=_weekday_names(weekday), timezone="UTC"
+    )
+
+
 class SchedulerService:
     """Service for managing scheduled crawl jobs."""
     
@@ -240,7 +279,7 @@ class SchedulerService:
         """Get APScheduler trigger based on frequency."""
         if frequency == "custom" and custom_cron:
             try:
-                return CronTrigger.from_crontab(custom_cron, timezone="UTC")
+                return cron_trigger(custom_cron)
             except Exception as e:
                 logger.error(f"Invalid cron expression: {custom_cron}, error: {e}")
                 return None

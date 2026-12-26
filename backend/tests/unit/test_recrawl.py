@@ -197,3 +197,34 @@ def test_deleting_needs_an_exact_match(store):
     assert "ten" in known(store) and "one" not in known(store)
     with pytest.raises(ValueError):
         store.delete_by_metadata({})
+
+
+async def test_only_pages_below_the_entered_address_are_crawled(crawl, store, website):
+    website.pages.update({
+        "/about": (text("About us"), ["/about/team", "/shop", "/about-old"]),
+        "/about/team": (text("Our team"), ["/"]),
+        "/shop": (text("SHOP"), []), "/about-old": (text("OLD"), []), "/": (text("HOME"), []),
+    })
+    result = await crawl(f"{website.url}/about")
+
+    assert result["pages_crawled"] == 2
+    assert "Our team" in known(store)
+    assert not any(word in known(store) for word in ("SHOP", "OLD", "HOME"))
+
+
+async def test_a_page_is_stored_once_with_or_without_the_final_slash(crawl, store, website):
+    website.pages.update({"/": (text("Home"), ["/", "/menu", "/menu/"]), "/menu": (text("Menu"), []), "/menu/": (text("Menu"), [])})
+    result = await crawl()
+
+    assert result["pages_crawled"] == 2
+    assert len(store.get_urls()) == 2
+
+
+async def test_a_page_stored_twice_by_an_earlier_crawl_is_cleaned_up(crawl, store, mongodb, website):
+    website.pages["/"] = (text("Old home"), [])
+    await crawl(f"{website.url}/")
+    website.pages["/"] = (text("New home"), ["/"])
+    await crawl(website.url)
+
+    assert store.get_urls() == {website.url} == set(mongodb.pages)
+    assert "Old home" not in known(store)

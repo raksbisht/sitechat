@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from app.database import get_mongodb
 from app.core.site_access import can_manage_site, can_view_site
 from app.routes.auth import require_auth
-from app.services.scheduler import get_scheduler
+from app.services.scheduler import cron_trigger, get_scheduler
 from app.services.site_crawl import run_crawl_job
 from app.models.schemas import (
     CrawlScheduleConfig,
@@ -106,11 +106,19 @@ async def update_crawl_schedule(
     for key, value in update_data.items():
         current_schedule[key] = value
     
-    if update.frequency == "custom" and not update.custom_cron:
-        if not current_schedule.get("custom_cron"):
+    if current_schedule.get("frequency") == "custom" and not current_schedule.get("custom_cron"):
+        raise HTTPException(
+            status_code=400,
+            detail="Custom cron expression required for custom frequency"
+        )
+    
+    if current_schedule.get("frequency") == "custom":
+        try:
+            cron_trigger(current_schedule["custom_cron"])
+        except ValueError:
             raise HTTPException(
                 status_code=400,
-                detail="Custom cron expression required for custom frequency"
+                detail="Invalid cron expression. Use five fields: minute hour day month weekday, such as 0 2 * * 0"
             )
     
     await db.update_crawl_schedule(site_id, current_schedule)

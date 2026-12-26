@@ -9,7 +9,7 @@ import pytest
 
 from app.database.mongodb import MongoDB
 from app.routes import schedule
-from app.services.scheduler import SchedulerService
+from app.services.scheduler import SchedulerService, cron_trigger
 from app.services.site_crawl import run_crawl_job
 
 CRAWL = {
@@ -99,3 +99,23 @@ async def test_a_job_cut_off_by_a_restart_does_not_block_new_crawls(mongodb):
     await mongodb.get_running_crawl_job("site-a")
     query = mongodb.db.crawl_jobs.find_one.await_args.args[0]
     assert query["updated_at"]["$gt"] > datetime.utcnow() - timedelta(hours=1)
+
+
+@pytest.mark.parametrize("weekday,days", [
+    ("0", "Sun"), ("7", "Sun"), ("1", "Mon"), ("6", "Sat"), ("sun", "Sun"),
+    ("1-5", "Mon Tue Wed Thu Fri"), ("0-2", "Mon Tue Sun"), ("5-7", "Fri Sat Sun"), ("fri-mon", "Mon Fri Sat Sun"),
+    ("0,3", "Wed Sun"), ("*/2", "Tue Thu Sat Sun"), ("*", "Mon Tue Wed Thu Fri Sat Sun"),
+])
+def test_cron_weekdays_count_from_sunday(weekday, days):
+    trigger = cron_trigger(f"30 2 * * {weekday}")
+    monday = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    runs = [trigger.get_next_fire_time(None, monday + timedelta(days=i)) for i in range(7)]
+    found = [run.strftime("%a") for i, run in enumerate(runs) if run.date() == (monday + timedelta(days=i)).date()]
+    assert " ".join(found) == days
+    assert all((run.hour, run.minute) == (2, 30) for run in runs)
+
+
+@pytest.mark.parametrize("expression", ["", "banana", "0 2 * *", "0 25 * * *", "0 2 * * 9", "0 2 * * x"])
+def test_invalid_cron_is_refused(expression):
+    with pytest.raises(ValueError):
+        cron_trigger(expression)

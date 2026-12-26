@@ -106,3 +106,9 @@ def is_page_of_site(url: str, site_url: str) -> bool:
     """Whether a URL is the site's own URL or lies below it."""
     # Require a boundary, so https://shop.example does not match https://shop.example.evil.test
     return bool(site_url) and (url == site_url or url.startswith((f"{site_url}/", f"{site_url}?", f"{site_url}#")))
+
+
+def page_key(url: str) -> str:
+    """The same for addresses of one page that differ only in the final slash."""
+    path, _, query = url.partition("#")[0].partition("?")
+    return f"{path.rstrip('/')}?{query}" if query else path.rstrip("/")

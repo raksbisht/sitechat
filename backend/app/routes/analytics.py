@@ -2,7 +2,7 @@
 Analytics API routes for dashboard insights.
 """
 from datetime import datetime, timedelta
-from typing import Optional, List
+from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from loguru import logger
@@ -50,7 +50,7 @@ class DailyStats(BaseModel):
 
 class ConversationTrend(BaseModel):
     """Conversation trend data."""
-    period: str = Field(..., description="Time period (7d, 30d)")
+    period: str = Field(..., description="Time period (7d, 30d, 90d)")
     data: List[DailyStats] = Field(default_factory=list, description="Daily statistics")
     total_conversations: int = Field(0, description="Total conversations in period")
     total_messages: int = Field(0, description="Total messages in period")
@@ -148,8 +148,11 @@ async def get_analytics_overview(
         avg_messages = total_messages / total_conversations if total_conversations > 0 else 0
         satisfaction_rate = (positive_feedback / total_feedback * 100) if total_feedback > 0 else 0
         
-        # Get active sites count
-        sites_count = await mongodb.db.sites.count_documents({**query, "status": "ready"})
+        # Active sites have content to answer from: a finished crawl or uploaded documents
+        crawled_urls = await mongodb.db.crawl_jobs.distinct("target_url", {"status": "completed"})
+        sites_count = await mongodb.db.sites.count_documents(
+            {**query, "$or": [{"url": {"$in": crawled_urls}}, {"has_documents": True}]}
+        )
 
         # Get handoff stats
         total_handoffs = await mongodb.db.handoff_sessions.count_documents(query)
@@ -181,7 +184,7 @@ async def get_analytics_overview(
 @router.get("/conversations", response_model=ConversationTrend)
 async def get_conversation_trend(
     query: dict = Depends(site_query),
-    period: str = Query("7d", description="Time period: 7d or 30d")
+    period: Literal["7d", "30d", "90d"] = Query("7d", description="Time period, ending today")
 ):
     """
     Get conversation trend data for charts.
@@ -190,9 +193,9 @@ async def get_conversation_trend(
         mongodb = await get_mongodb()
         
         # Determine date range
-        days = 7 if period == "7d" else 30
+        days = int(period.removesuffix("d"))
         end_date = datetime.utcnow().replace(hour=23, minute=59, second=59, microsecond=999999)
-        start_date = (end_date - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+        start_date = (end_date - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
         prev_start_date = start_date - timedelta(days=days)
         
         # Get all conversations
