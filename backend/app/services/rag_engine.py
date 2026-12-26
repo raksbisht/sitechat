@@ -28,6 +28,23 @@ def _truncate_text(text: str, max_chars: int) -> str:
     return text[: max_chars - 1].rstrip() + "…"
 
 
+# Shown to chat visitors. The cause goes to the server log only.
+CHAT_ERROR_MESSAGE = "The assistant is unavailable right now. Please try again."
+
+
+class UnknownSiteError(Exception):
+    """The chat request does not say which existing site it is for."""
+
+
+def _belongs_to_site(doc: Document, site_url: str, site_id: Optional[str]) -> bool:
+    """Whether a chunk is one of the site's pages or uploaded documents."""
+    url = doc.metadata.get("url", "") or doc.metadata.get("source", "")
+    if site_id and url.startswith(f"doc://{site_id}/"):
+        return True
+    # Require a boundary, so https://shop.example does not match https://shop.example.evil.test
+    return bool(site_url) and (url == site_url or url.startswith((f"{site_url}/", f"{site_url}?", f"{site_url}#")))
+
+
 class RAGEngine:
     """RAG Engine with production-ready features."""
     
@@ -38,6 +55,26 @@ class RAGEngine:
         self.vector_store = get_vector_store()
         self._qa_cache: Dict[str, List[Dict]] = {}  # Cache Q&A pairs by site_id
         self._qa_embeddings_cache: Dict[str, List[Tuple[str, List[float]]]] = {}  # Cache Q&A embeddings
+    
+    async def resolve_site(self, site_id: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+        """
+        Return the URL and name of the site a chat request is for.
+        
+        Raises UnknownSiteError instead of falling back to every site's content.
+        Without a site_id, both are None, which is only allowed when there are no
+        other sites whose content could leak.
+        """
+        mongodb = await get_mongodb()
+        if not site_id:
+            if await mongodb.db.sites.count_documents({}, limit=2) > 1:
+                raise UnknownSiteError("site_id is required")
+            return None, None
+        
+        site = await mongodb.db.sites.find_one({"site_id": site_id})
+        if not site:
+            raise UnknownSiteError("Site not found")
+        url = site.get("url", "").rstrip("/")
+        return url, site.get("name") or url.replace("https://", "").replace("http://", "")
     
     async def _check_qa_match(
         self,
@@ -71,10 +108,11 @@ class RAGEngine:
                 embeddings_model = self.vector_store.embeddings
                 qa_embeddings = []
                 
-                for qa in qa_pairs:
-                    question = qa.get("question", "")
-                    embedding = embeddings_model.embed_query(question)
-                    qa_embeddings.append((qa["id"], embedding))
+                with self.vector_store.lock:
+                    for qa in qa_pairs:
+                        question = qa.get("question", "")
+                        embedding = embeddings_model.embed_query(question)
+                        qa_embeddings.append((qa["id"], embedding))
                 
                 self._qa_embeddings_cache[site_id] = qa_embeddings
             
@@ -85,7 +123,8 @@ class RAGEngine:
             
             # Get query embedding
             embeddings_model = self.vector_store.embeddings
-            query_embedding = embeddings_model.embed_query(query)
+            with self.vector_store.lock:
+                query_embedding = embeddings_model.embed_query(query)
             query_embedding = np.array(query_embedding)
             
             # Find best matching Q&A pair using cosine similarity
@@ -150,15 +189,7 @@ class RAGEngine:
         """
         mongodb = await get_mongodb()
         
-        # Get site URL filter and name if site_id provided
-        site_url_filter = None
-        site_name = None
-        if site_id:
-            site = await mongodb.db.sites.find_one({"site_id": site_id})
-            if site:
-                site_url_filter = site.get("url", "").rstrip("/")
-                site_name = site.get("name") or site_url_filter.replace("https://", "").replace("http://", "")
-                logger.info(f"Filtering by site: {site_url_filter}")
+        site_url_filter, site_name = await self.resolve_site(site_id)
         
         try:
             # 1–3. Overlap I/O: history + Q&A match, and optionally vector retrieval (speculative prefetch).
@@ -169,7 +200,7 @@ class RAGEngine:
                 history, qa_match, retrieved_docs = await asyncio.gather(
                     mongodb.get_conversation_history(session_id),
                     self._check_qa_match(rewritten_query, site_id),
-                    self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter),
+                    self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id),
                 )
             else:
                 history, qa_match = await asyncio.gather(
@@ -223,7 +254,7 @@ class RAGEngine:
             
             # 4. No Q&A match - use prefetched retrieval or fetch now
             if retrieved_docs is None:
-                retrieved_docs = await self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter)
+                retrieved_docs = await self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id)
             
             # 5. Grade documents for relevance
             relevant_docs = await self._grade_documents(rewritten_query, retrieved_docs)
@@ -283,19 +314,13 @@ class RAGEngine:
         """Stream a chat response (history + retrieval run in parallel)."""
         mongodb = await get_mongodb()
 
-        site_url_filter = None
-        site_name = None
-        if site_id:
-            site = await mongodb.db.sites.find_one({"site_id": site_id})
-            if site:
-                site_url_filter = site.get("url", "").rstrip("/")
-                site_name = site.get("name") or site_url_filter.replace("https://", "").replace("http://", "")
+        site_url_filter, site_name = await self.resolve_site(site_id)
 
         try:
             rewritten_query = message
             history, retrieved_docs = await asyncio.gather(
                 mongodb.get_conversation_history(session_id),
-                self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter),
+                self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id),
             )
             relevant_docs = await self._grade_documents(rewritten_query, retrieved_docs)
             context, sources = self._build_context(relevant_docs)
@@ -326,7 +351,7 @@ class RAGEngine:
             
         except Exception as e:
             logger.error(f"Streaming error: {e}")
-            yield f"\n\nError: {str(e)}"
+            yield f"\n\nError: {CHAT_ERROR_MESSAGE}"
     
     async def _rewrite_query(
         self,
@@ -367,24 +392,26 @@ Rewritten search query (just the query, no explanation):"""
         self,
         query: str,
         k: int = None,
-        site_url_filter: str = None
+        site_url_filter: str = None,
+        site_id: str = None
     ) -> List[Tuple[Document, float]]:
         """Retrieve relevant documents using hybrid search (runs in a thread pool so it can overlap I/O)."""
         k_val = k or settings.RETRIEVAL_K
         oversample = max(1, getattr(settings, "RAG_RETRIEVAL_OVERSAMPLE", 2))
         vs = self.vector_store
         sf = site_url_filter
+        site_scoped = bool(site_url_filter or site_id)
 
         def _sync_retrieve() -> List[Tuple[Document, float]]:
-            results = vs.similarity_search_with_score(query, k=k_val * oversample)
-            if sf:
-                filtered_results = []
-                for doc, score in results:
-                    doc_url = doc.metadata.get("url", "") or doc.metadata.get("source", "")
-                    if doc_url.startswith(sf):
-                        filtered_results.append((doc, score))
-                results = filtered_results
-                logger.info(f"Filtered to {len(results)} docs for site: {sf}")
+            if site_scoped:
+                def accept(doc: Document) -> bool:
+                    return _belongs_to_site(doc, sf, site_id)
+
+                results = vs.similarity_search_with_score(query, k=k_val * oversample, accept=accept)
+                results = [(doc, score) for doc, score in results if accept(doc)]
+                logger.info(f"Found {len(results)} docs for site: {sf}")
+            else:
+                results = vs.similarity_search_with_score(query, k=k_val * oversample)
             results.sort(key=lambda x: x[1])
             return results[:k_val]
 
@@ -429,7 +456,7 @@ Rewritten search query (just the query, no explanation):"""
         sources = []
         seen_urls = set()
         
-        chunk_limit = getattr(settings, "RAG_CONTEXT_CHUNK_MAX_CHARS", 900)
+        chunk_limit = getattr(settings, "RAG_CONTEXT_CHUNK_MAX_CHARS", 0)
         for doc, score in docs:
             body = _truncate_text(doc.page_content, chunk_limit)
             # Add to context
@@ -455,6 +482,7 @@ Rewritten search query (just the query, no explanation):"""
         return (
             f"You are a helpful assistant for {site_desc}. "
             "Answer in plain language; default to a short reply (a few sentences) unless the user asks for steps, a list, or depth. "
+            "Only answer based on the information you have about this website. Never make up information or guess. "
             "Never say phrases like \"based on the context\" or \"according to the provided information\". "
             "If you lack information, say you're not sure. Use short paragraphs; bullets for lists."
         )

@@ -8,7 +8,7 @@ from slowapi.util import get_remote_address
 from loguru import logger
 
 from app.models.schemas import ChatRequest, ChatResponse, ConversationHistory, Message
-from app.services.rag_engine import get_rag_engine
+from app.services.rag_engine import CHAT_ERROR_MESSAGE, UnknownSiteError, get_rag_engine
 from app.database import get_mongodb
 from app.config import settings
 from app.core.security import get_client_ip
@@ -79,9 +79,11 @@ async def chat(request: Request, body: ChatRequest):
         
         return response
         
+    except UnknownSiteError as e:
+        raise HTTPException(status_code=404 if body.site_id else 400, detail=str(e))
     except Exception as e:
         logger.error(f"Chat error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=CHAT_ERROR_MESSAGE)
 
 
 @router.post("/stream")
@@ -94,6 +96,8 @@ async def chat_stream(request: Request, body: ChatRequest):
     """
     try:
         rag_engine = get_rag_engine()
+        # Check the site before the stream starts, while the status code can still be set.
+        await rag_engine.resolve_site(body.site_id)
 
         async def event_generator():
             try:
@@ -106,7 +110,8 @@ async def chat_stream(request: Request, body: ChatRequest):
                     yield f"data: {chunk}\n\n"
                 yield "data: [DONE]\n\n"
             except Exception as e:
-                yield f"data: Error: {str(e)}\n\n"
+                logger.error(f"Stream error: {e}")
+                yield f"data: Error: {CHAT_ERROR_MESSAGE}\n\n"
         
         return StreamingResponse(
             event_generator(),
@@ -117,9 +122,11 @@ async def chat_stream(request: Request, body: ChatRequest):
             }
         )
         
+    except UnknownSiteError as e:
+        raise HTTPException(status_code=404 if body.site_id else 400, detail=str(e))
     except Exception as e:
         logger.error(f"Stream error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=CHAT_ERROR_MESSAGE)
 
 
 @router.get("/history/{session_id}", response_model=ConversationHistory)

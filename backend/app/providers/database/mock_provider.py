@@ -279,6 +279,13 @@ class MockDatabaseProvider(BaseDatabaseProvider):
                 return {**user, "_id": user["user_id"]}
         return None
     
+    async def get_user_by_role(self, role: str) -> Optional[Dict]:
+        """Get any one user with this role."""
+        for user in self._users.values():
+            if user.get("role") == role:
+                return {**user, "_id": user["user_id"]}
+        return None
+    
     async def create_user(self, user_data: Dict) -> str:
         """Create a new user."""
         user_id = str(uuid.uuid4())

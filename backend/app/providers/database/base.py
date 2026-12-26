@@ -131,6 +131,11 @@ class BaseDatabaseProvider(ABC):
         pass
     
     @abstractmethod
+    async def get_user_by_role(self, role: str) -> Optional[Dict]:
+        """Get any one user with this role."""
+        pass
+    
+    @abstractmethod
     async def create_user(self, user_data: Dict) -> str:
         """Create a new user. Returns user_id."""
         pass

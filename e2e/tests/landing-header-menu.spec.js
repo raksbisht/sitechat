@@ -34,6 +34,21 @@ test.describe('Landing header menu', () => {
     await page.click('#nav-toggle');
     await expect(menu.getByRole('link', { name: 'Features' })).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Get started free' })).toBeVisible();
+
+    // A real click also proves that nothing covers the link.
+    await menu.getByRole('link', { name: 'Sign in' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('closed chat window does not take clicks', async ({ page }) => {
+    await page.goto('/');
+
+    const liveAgent = page.locator('.sitechat-handoff-btn');
+    await expect(liveAgent).toBeAttached();
+    await expect(liveAgent).toBeHidden();
+
+    await page.locator('.sitechat-toggle').click();
+    await expect(liveAgent).toBeVisible();
   });
 });
 

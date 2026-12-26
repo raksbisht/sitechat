@@ -28,18 +28,26 @@ class Settings(BaseSettings):
         "http://127.0.0.1,http://localhost"
     )
     CORS_ALLOW_CREDENTIALS: bool = True
-    # Match loopback on any port (CORS Origin is exact; http://127.0.0.1 does not match :8012).
-    # Set to empty string in .env to disable.
-    CORS_ORIGIN_REGEX: str = r"^https?://127\.0\.0\.1(?::\d+)?$"
+    # Extra allowed origins, as a regex. When unset, development allows 127.0.0.1 on any port
+    # and other environments allow nothing extra. Set to empty string in .env to disable.
+    CORS_ORIGIN_REGEX: Optional[str] = None
     
     # Trusted hosts for production
     TRUSTED_HOSTS: str = "localhost,127.0.0.1"
     
     # Security headers
     ENABLE_SECURITY_HEADERS: bool = True
-    # Full Content-Security-Policy for non-API HTML (/, /app, static pages). Empty = omit CSP header.
-    # Configure in .env — see .env.example.
-    CONTENT_SECURITY_POLICY: str = ""
+    # Full Content-Security-Policy for non-API HTML (/, /app, static pages).
+    # Set to empty string in .env to omit the header.
+    CONTENT_SECURITY_POLICY: str = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: https:; "
+        "connect-src 'self' *; "
+        "frame-ancestors 'none';"
+    )
     
     @property
     def cors_origins_list(self) -> List[str]:
@@ -51,6 +59,8 @@ class Settings(BaseSettings):
     @property
     def cors_origin_regex(self) -> Optional[str]:
         """Optional regex for allowed Origins (e.g. 127.0.0.1 with any port)."""
+        if self.CORS_ORIGIN_REGEX is None and self.ENVIRONMENT == "development":
+            return r"^https?://127\.0\.0\.1(?::\d+)?$"
         if not self.CORS_ORIGIN_REGEX or not str(self.CORS_ORIGIN_REGEX).strip():
             return None
         return str(self.CORS_ORIGIN_REGEX).strip()
@@ -198,8 +208,9 @@ class Settings(BaseSettings):
     RETRIEVAL_K: int = 3
     # Vector search returns k * oversample candidates before grading (2 = faster than 4)
     RAG_RETRIEVAL_OVERSAMPLE: int = 2
-    # Max characters per retrieved chunk in the chat prompt (lower = faster)
-    RAG_CONTEXT_CHUNK_MAX_CHARS: int = 900
+    # Max characters per retrieved chunk in the chat prompt. 0 = whole chunk.
+    # Anything below CHUNK_SIZE cuts off the end of full-size chunks.
+    RAG_CONTEXT_CHUNK_MAX_CHARS: int = 0
     # Recent messages included in prompt; each message truncated for speed
     CHAT_HISTORY_MAX_MESSAGES: int = 4
     CHAT_HISTORY_MESSAGE_MAX_CHARS: int = 350

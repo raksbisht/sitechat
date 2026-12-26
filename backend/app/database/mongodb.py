@@ -647,6 +647,13 @@ class MongoDB:
             user["_id"] = str(user["_id"])
         return user
     
+    async def get_user_by_role(self, role: str) -> Optional[Dict]:
+        """Get any one user with this role."""
+        user = await self.db.users.find_one({"role": role})
+        if user:
+            user["_id"] = str(user["_id"])
+        return user
+    
     async def create_user(self, user_data: Dict) -> str:
         """Create a new user."""
         import uuid

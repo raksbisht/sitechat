@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/landing.css?v=20260403-2">
+  <link rel="stylesheet" href="/css/landing.css?v=20261226-1">
   <!-- Local dev: optional override if the API is not the same origin as this page (e.g. page on :3000, API on :8000). -->
   <!-- <meta name="sitechat-api-origin" content="http://127.0.0.1:8000"> -->
 </head>
@@ -771,21 +771,16 @@
     </div>
   </footer>
 
-  <!-- SiteChat widget: non-local uses SITE_URL from server env; local uses this page origin (or meta sitechat-api-origin). -->
+  <!-- SiteChat widget: served by this page's own origin unless meta sitechat-api-origin names another API host. -->
   <script>
   (function () {
-    var host = location.hostname;
-    var isLocal = host === 'localhost' || host === '127.0.0.1';
     var meta = document.querySelector('meta[name="sitechat-api-origin"]');
-    var apiUrl = '__SITE_URL__';
-    if (isLocal) {
-      if (meta && meta.getAttribute('content')) {
-        apiUrl = meta.getAttribute('content').trim().replace(/\/$/, '');
-      } else if (location.protocol === 'http:' || location.protocol === 'https:') {
-        apiUrl = location.origin;
-      } else {
-        apiUrl = 'http://' + host + ':8000';
-      }
+    var configured = meta && meta.getAttribute('content');
+    var apiUrl = location.origin;
+    if (configured) {
+      apiUrl = configured.trim().replace(/\/$/, '');
+    } else if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+      apiUrl = 'http://localhost:8000';
     }
     // Fallback for async dynamic loads (document.currentScript may be null); see chatbot.js
     window.__sitechatEmbed = { siteId: '8047d01776c6', apiUrl: apiUrl };
@@ -793,11 +788,14 @@
     s.async = false;
     s.dataset.siteId = '8047d01776c6';
     s.dataset.apiUrl = apiUrl;
-    if (isLocal) {
-      s.src = apiUrl + '/widget/chatbot.js';
-    } else {
-      s.src = '__SITE_URL__/widget/chatbot.js';
-__WIDGET_SRI_JS__
+    s.src = apiUrl + '/widget/chatbot.js';
+    // Filled in by the server. The hash describes this server's file, so it can't check another host's.
+    var sri = '__WIDGET_SRI__';
+    if (!configured && sri.indexOf('sha') === 0) {
+      // The hash in the URL keeps browsers from pairing a cached older script with it.
+      s.src += '?v=' + encodeURIComponent(sri);
+      s.integrity = sri;
+      s.crossOrigin = 'anonymous';
     }
     document.head.appendChild(s);
   })();

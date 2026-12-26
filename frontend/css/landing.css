@@ -285,10 +285,22 @@ body { margin: 0; }
   border-bottom: 1px solid transparent;
 }
 
-.landing-header--scrolled {
-  background: rgba(255, 255, 255, 0.82);
+/* The mobile menu is inside the header, so lift both above the overlay (200) while it is open. */
+.landing.landing-nav-open > .landing-header { z-index: 210; }
+
+/* The blur is on a pseudo-element because backdrop-filter on the header itself would make the
+   fixed mobile menu size itself to the header instead of the screen. */
+.landing-header--scrolled::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+.landing-header--scrolled {
+  background: rgba(255, 255, 255, 0.82);
   border-bottom-color: var(--line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset;
 }
@@ -509,7 +521,8 @@ body.landing-nav-open {
     gap: 0;
     box-shadow: -12px 0 48px rgba(0, 0, 0, 0.08);
     transform: translateX(100%);
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    visibility: hidden;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s 0.3s;
     z-index: 210;
     max-height: 100dvh;
     overflow-y: auto;
@@ -523,7 +536,11 @@ body.landing-nav-open {
     gap: 0;
   }
 
-  .landing-nav-links.is-open { transform: translateX(0); }
+  .landing-nav-links.is-open {
+    transform: translateX(0);
+    visibility: visible;
+    transition-delay: 0s;
+  }
 
   .landing-nav-primary > a:not(.btn),
   .landing-nav-primary .landing-nav-github {
@@ -2086,14 +2103,13 @@ body.landing-nav-open {
   min-width: 0 !important;
 }
 
-/* Header actions row (live agent + close) — must stay visible inside overflow:hidden panel */
+/* Header actions row (live agent + close). Don't set visibility here: it would override the
+   closed chat window's hidden state and leave invisible buttons that take clicks. */
 .sitechat-header-actions {
   display: flex !important;
   align-items: center !important;
   gap: 8px !important;
   flex-shrink: 0 !important;
-  visibility: visible !important;
-  opacity: 1 !important;
   position: relative;
   z-index: 2;
 }

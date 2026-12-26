@@ -144,6 +144,7 @@ class OllamaService:
                 },
             ) as response:
                 if response.status_code != 200:
+                    await response.aread()
                     detail = self._http_error_detail(response, "/api/chat")
                     logger.error(detail)
                     raise Exception(detail)

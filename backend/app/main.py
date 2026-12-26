@@ -194,10 +194,10 @@ frontend_path = os.path.join(project_root, "frontend")
 
 logger.info(f"Frontend path: {frontend_path}")
 
-def _html_file_response(filename: str, *, widget_sri: Optional[str] = None) -> HTMLResponse:
+def _html_file_response(filename: str, **placeholders) -> HTMLResponse:
     path = os.path.join(frontend_path, filename)
     with open(path, "r", encoding="utf-8") as f:
-        body = apply_public_html_placeholders(f.read(), widget_sri=widget_sri)
+        body = apply_public_html_placeholders(f.read(), **placeholders)
     return HTMLResponse(content=body, media_type="text/html; charset=utf-8")
 
 
@@ -264,11 +264,12 @@ async def landing_neo_page():
 
 
 @app.get("/login")
-async def login_page():
-    """Serve the login page."""
+async def login_page(request: Request):
+    """Serve the login page. The demo login is only shown in local development."""
     login_path = os.path.join(frontend_path, "login.html")
     if os.path.exists(login_path):
-        return _html_file_response("login.html")
+        is_local = settings.ENVIRONMENT == "development" and request.url.hostname in ("localhost", "127.0.0.1", "::1")
+        return _html_file_response("login.html", show_demo_login=is_local)
     return {"error": "Login page not found"}
 
 

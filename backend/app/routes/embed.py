@@ -22,7 +22,7 @@ from app.core.security import generate_sri_hash_for_file, validate_widget_domain
 
 router = APIRouter(prefix="/api/embed", tags=["embed"])
 
-# Cache for SRI hash (regenerate on restart)
+# SRI hash of the widget script and the file version it belongs to
 _sri_hash_cache = {}
 
 
@@ -46,28 +46,26 @@ def generate_site_id(url: str) -> str:
     return hashlib.md5(url.encode()).hexdigest()[:12]
 
 
-def get_widget_sri_hash() -> Optional[str]:
-    """Get or generate SRI hash for the widget script."""
-    global _sri_hash_cache
-    
-    if "widget_hash" in _sri_hash_cache:
-        return _sri_hash_cache["widget_hash"]
-    
-    # Find the widget script path
+def _widget_path() -> str:
     backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    project_root = os.path.dirname(backend_dir)
-    widget_path = os.path.join(project_root, "frontend", "widget", "chatbot.js")
-    
-    if not os.path.exists(widget_path):
-        logger.warning(f"Widget script not found at: {widget_path}")
-        return None
+    return os.path.join(os.path.dirname(backend_dir), "frontend", "widget", "chatbot.js")
+
+
+def get_widget_sri_hash() -> Optional[str]:
+    """Get the SRI hash of the widget script, recomputed when the file changes."""
+    widget_path = _widget_path()
     
     try:
-        sri_hash = generate_sri_hash_for_file(widget_path)
-        _sri_hash_cache["widget_hash"] = sri_hash
-        _sri_hash_cache["widget_mtime"] = os.path.getmtime(widget_path)
-        logger.info(f"Generated SRI hash for widget: {sri_hash[:30]}...")
-        return sri_hash
+        stat = os.stat(widget_path)
+        version = (stat.st_mtime_ns, stat.st_size)
+        if _sri_hash_cache.get("version") != version:
+            _sri_hash_cache["hash"] = generate_sri_hash_for_file(widget_path)
+            _sri_hash_cache["version"] = version
+            logger.info(f"Generated SRI hash for widget: {_sri_hash_cache['hash'][:30]}...")
+        return _sri_hash_cache["hash"]
+    except FileNotFoundError:
+        logger.warning(f"Widget script not found at: {widget_path}")
+        return None
     except Exception as e:
         logger.error(f"Failed to generate SRI hash: {e}")
         return None
