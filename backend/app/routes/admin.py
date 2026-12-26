@@ -7,6 +7,7 @@ from loguru import logger
 from app.models.schemas import HealthCheck, SystemStats
 from app.database import get_mongodb, get_vector_store
 from app.services.ollama import get_ollama_service
+from app.services.rag_engine import get_rag_engine
 from app.config import settings
 from app.routes.auth import require_admin
 
@@ -131,17 +132,7 @@ async def clear_cache():
     Clear all caches.
     """
     try:
-        import shutil
-        import os
-        
-        # Clear LLM cache
-        if os.path.exists(settings.LLM_CACHE_DIR):
-            os.remove(settings.LLM_CACHE_DIR)
-        
-        # Clear embedding cache
-        if os.path.exists(settings.EMBEDDING_CACHE_DIR):
-            shutil.rmtree(settings.EMBEDDING_CACHE_DIR)
-            os.makedirs(settings.EMBEDDING_CACHE_DIR)
+        get_rag_engine().invalidate_qa_cache()
         
         return {"success": True, "message": "Caches cleared"}
         

@@ -7,8 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Query, HTTPException, Depends
 
 from app.database.mongodb import get_mongodb
-from app.routes.auth import require_auth
-from app.core.site_access import can_view_site
+from app.routes.auth import require_site_user
 from app.services.rag_engine import get_rag_engine
 from app.models.schemas import (
     QAPair,
@@ -21,17 +20,6 @@ from app.models.schemas import (
 )
 
 router = APIRouter(prefix="/api/sites/{site_id}/qa", tags=["Q&A Training"])
-
-
-async def require_site_user(site_id: str, user: dict = Depends(require_auth)) -> dict:
-    """The site's owner, an admin, or a support agent assigned to the site."""
-    mongodb = await get_mongodb()
-    site = await mongodb.get_site(site_id)
-    if not site:
-        raise HTTPException(status_code=404, detail="Site not found")
-    if not can_view_site(user, site):
-        raise HTTPException(status_code=403, detail="Access denied")
-    return user
 
 
 @router.post("", response_model=QAPair)

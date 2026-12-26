@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timedelta
 from typing import List, Optional
 from jose import JWTError, jwt
@@ -150,10 +151,16 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class ProfileResponse(UserResponse):
+    # Set when the password changed, because that ends every earlier session.
+    access_token: Optional[str] = None
+
+
 class TokenData(BaseModel):
     user_id: Optional[str] = None
     email: Optional[str] = None
     role: Optional[UserRole] = None
+    issued_at: float = 0
 
 
 SECRET_KEY = settings.SECRET_KEY
@@ -172,9 +179,19 @@ def get_password_hash(password: str) -> str:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "iat": time.time()})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
+
+
+def create_user_token(user: dict) -> str:
+    """Sign a user in."""
+    return create_access_token({"sub": str(user["_id"]), "email": user["email"], "role": user["role"]})
+
+
+def new_password_fields(password: str) -> dict:
+    """User fields for a changed password. Tokens issued before `password_changed_at` stop working."""
+    return {"password_hash": get_password_hash(password), "password_changed_at": time.time()}
 
 
 def decode_token(token: str) -> Optional[TokenData]:
@@ -185,7 +202,8 @@ def decode_token(token: str) -> Optional[TokenData]:
         role: str = payload.get("role")
         if user_id is None:
             return None
-        return TokenData(user_id=user_id, email=email, role=UserRole(role) if role else None)
+        return TokenData(user_id=user_id, email=email, role=UserRole(role) if role else None,
+                         issued_at=payload.get("iat", 0))
     except JWTError as e:
         logger.error(f"JWT decode error: {e}")
         return None
@@ -230,6 +248,16 @@ class AuthService:
         # Use provider interface
         return await self._provider.get_user_by_id(user_id)
     
+    async def get_user_by_token(self, token: str) -> Optional[dict]:
+        """Return the user a session token belongs to, or None if the session has ended."""
+        token_data = decode_token(token)
+        if not token_data or not token_data.user_id:
+            return None
+        user = await self.get_user_by_id(token_data.user_id)
+        if not user or token_data.issued_at < user.get("password_changed_at", 0):
+            return None
+        return user
+    
     async def get_user_by_email(self, email: str) -> Optional[dict]:
         # Use provider interface
         return await self._provider.get_user_by_email(email)
@@ -252,14 +280,14 @@ class AuthService:
 
         if data.new_password:
             if user.get("must_change_password"):
-                updates["password_hash"] = get_password_hash(data.new_password)
+                updates.update(new_password_fields(data.new_password))
                 updates["must_change_password"] = False
             else:
                 if not data.current_password:
                     raise ValueError("Current password required to set a new password")
                 if not verify_password(data.current_password, user.get("password_hash", "")):
                     raise ValueError("Current password is incorrect")
-                updates["password_hash"] = get_password_hash(data.new_password)
+                updates.update(new_password_fields(data.new_password))
 
         if hasattr(self._provider, "update_user"):
             await self._provider.update_user(user_id, updates)
@@ -281,7 +309,7 @@ class AuthService:
         if data.name is not None:
             updates["name"] = data.name
         if data.password:
-            updates["password_hash"] = get_password_hash(data.password)
+            updates.update(new_password_fields(data.password))
         if not updates:
             return user
         updates["updated_at"] = datetime.utcnow()
@@ -361,7 +389,7 @@ class AuthService:
                 raise ValueError("One or more sites are invalid or not owned by you")
             updates["assigned_site_ids"] = list(data.assigned_site_ids)
         if data.password:
-            updates["password_hash"] = get_password_hash(data.password)
+            updates.update(new_password_fields(data.password))
 
         if not updates:
             return agent
@@ -453,6 +481,11 @@ class AuthService:
                 
         except Exception as e:
             logger.error(f"Failed to create admin user: {e}")
+
+
+def must_set_password(user: dict) -> bool:
+    """Whether an admin still has to replace the initial password before using the dashboard."""
+    return user.get("role") == UserRole.ADMIN.value and bool(user.get("must_change_password"))
 
 
 def user_to_response(user: dict) -> UserResponse:

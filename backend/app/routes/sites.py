@@ -1,15 +1,18 @@
 """
 Sites API routes for managing chatbot sites.
 """
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from typing import List, Optional
 from loguru import logger
 
 from app.database import get_mongodb
 from app.database.vector_store import get_vector_store
-from app.routes.auth import require_auth
+from app.routes.auth import get_current_user, require_auth
+from app.core.url_guard import is_page_of_site
+from app.services.indexer import get_indexer_service
 from app.core.site_access import can_manage_site, can_view_site, is_admin, is_agent
-from app.models.schemas import SiteConfig, SiteConfigUpdate, SiteQuickPromptsConfig
+from app.core.widget_access import check_widget_origin
+from app.models.schemas import SiteConfig, SiteConfigUpdate, SiteQuickPromptsConfig, SiteSecurityConfig
 
 router = APIRouter(prefix="/api/sites", tags=["sites"])
 
@@ -75,6 +78,17 @@ async def get_site(site_id: str, user: dict = Depends(require_auth)):
     }
 
 
+async def _delete_site_content(db, site_id: str, site_url: str) -> None:
+    """Remove a deleted site's documents and pages, except pages that another site also covers."""
+    remaining = [url.rstrip("/") for url in await db.db.sites.distinct("url")]
+    site_url = site_url.rstrip("/")
+    indexer = get_indexer_service()
+    for url in get_vector_store().get_urls():
+        is_own_page = is_page_of_site(url, site_url) and not any(is_page_of_site(url, other) for other in remaining)
+        if is_own_page or url.startswith(f"doc://{site_id}/"):
+            await indexer.delete_page_index(url)
+
+
 @router.delete("/{site_id}")
 async def delete_site(site_id: str, user: dict = Depends(require_auth)):
     """Delete a site and all its data."""
@@ -93,8 +107,7 @@ async def delete_site(site_id: str, user: dict = Depends(require_auth)):
         await db.delete_site(site_id)
         
         try:
-            vector_store = get_vector_store()
-            await vector_store.delete_by_metadata({"source_url": {"$regex": f"^{url}"}})
+            await _delete_site_content(db, site_id, url)
         except Exception as e:
             logger.warning(f"Could not delete vectors for site {url}: {e}")
         
@@ -109,10 +122,11 @@ async def delete_site(site_id: str, user: dict = Depends(require_auth)):
 # ==================== Site Configuration Endpoints ====================
 
 @router.get("/{site_id}/config", response_model=SiteConfig)
-async def get_site_config(site_id: str):
+async def get_site_config(site_id: str, request: Request, user: Optional[dict] = Depends(get_current_user)):
     """
     Get the configuration for a site.
-    This endpoint is public as the widget needs to fetch config.
+    This endpoint is public as the widget needs to fetch config. Without access to the
+    site, the system prompt and the security settings are left out.
     """
     db = await get_mongodb()
     
@@ -120,8 +134,12 @@ async def get_site_config(site_id: str):
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
     
-    config_data = site.get("config", {})
-    return SiteConfig(**config_data) if config_data else SiteConfig()
+    config = SiteConfig(**(site.get("config") or {}))
+    if not user or not can_view_site(user, site):
+        await check_widget_origin(request, db, site_id)
+        config.behavior.system_prompt = ""
+        config.security = SiteSecurityConfig()
+    return config
 
 
 @router.put("/{site_id}/config", response_model=SiteConfig)

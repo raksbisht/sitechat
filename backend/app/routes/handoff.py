@@ -15,7 +15,7 @@ from slowapi import Limiter
 from app.database import get_mongodb
 from app.routes.auth import require_auth, require_admin, require_admin_or_user
 from app.core.security import get_client_ip
-from app.services.auth import decode_token, AuthService
+from app.core.widget_access import check_widget_origin
 
 limiter = Limiter(key_func=get_client_ip)
 from app.core.site_access import (
@@ -26,7 +26,7 @@ from app.core.site_access import (
     can_manage_site,
     can_view_site,
 )
-from app.services.auth import AuthService, UserRole
+from app.services.auth import AuthService, UserRole, must_set_password
 from app.models.schemas import (
     HandoffRequest, HandoffSession, HandoffMessage, HandoffMessageRequest,
     HandoffAbandonRequest,
@@ -53,13 +53,9 @@ def _queue_sse_identity_hash(handoffs: List[dict]) -> str:
 
 
 async def _get_user_from_token(token: str) -> Optional[dict]:
-    """Validate a bearer token string and return the user, or None."""
-    token_data = decode_token(token)
-    if not token_data or not token_data.user_id:
-        return None
-    mongodb = await get_mongodb()
-    auth_service = AuthService(mongodb)
-    return await auth_service.get_user_by_id(token_data.user_id)
+    """Return the user of a session that may use the dashboard, or None."""
+    user = await AuthService(await get_mongodb()).get_user_by_token(token)
+    return None if user is None or must_set_password(user) else user
 
 
 def _serialize_datetime(obj):
@@ -80,6 +76,7 @@ async def create_handoff(request: Request, body: HandoffRequest):
         return {"handoff_id": "blocked", "status": "pending", "message": "Handoff request created. An agent will be with you shortly."}
 
     mongodb = await get_mongodb()
+    await check_widget_origin(request, mongodb, body.site_id)
 
     existing = await mongodb.get_handoff_by_session(body.session_id, active_only=True)
     if existing:
@@ -168,6 +165,8 @@ async def send_visitor_message(
     if not handoff:
         raise HTTPException(status_code=404, detail="Handoff not found")
     
+    await check_widget_origin(request, mongodb, handoff.get("site_id"))
+
     if handoff["status"] == "resolved":
         raise HTTPException(status_code=400, detail="This conversation has been resolved")
 
@@ -341,7 +340,7 @@ async def get_handoff_full(
         raise HTTPException(status_code=404, detail="Handoff not found")
 
     site = await mongodb.get_site(handoff["site_id"])
-    if not can_access_handoff_session(user, handoff["site_id"], site):
+    if not can_access_handoff_session(user, handoff, site):
         raise HTTPException(status_code=403, detail="Access denied")
 
     from datetime import timezone as tz
@@ -371,7 +370,7 @@ async def update_handoff_status(
         raise HTTPException(status_code=404, detail="Handoff not found")
 
     site = await mongodb.get_site(handoff["site_id"])
-    if not can_access_handoff_session(user, handoff["site_id"], site):
+    if not can_access_handoff_session(user, handoff, site):
         raise HTTPException(status_code=403, detail="Access denied")
 
     if handoff["status"] == "abandoned":
@@ -410,7 +409,7 @@ async def assign_handoff_to_agent(
 ):
     """
     Admin or site owner assigns a support agent to this handoff (queue routing).
-    Agent must belong to the caller and be assigned to the handoff's site.
+    The agent must be assigned to the handoff's site and, unless the caller is an admin, belong to the caller.
     """
     mongodb = await get_mongodb()
     auth_service = AuthService(mongodb)
@@ -433,7 +432,7 @@ async def assign_handoff_to_agent(
     if not agent or agent.get("role") != UserRole.AGENT.value:
         raise HTTPException(status_code=400, detail="Invalid agent")
 
-    if str(agent.get("owner_id") or "") != str(caller["_id"]):
+    if not is_admin(caller) and str(agent.get("owner_id") or "") != str(caller["_id"]):
         raise HTTPException(status_code=403, detail="Agent is not under your account")
 
     site_id = handoff.get("site_id")
@@ -473,7 +472,7 @@ async def send_agent_message(
         raise HTTPException(status_code=404, detail="Handoff not found")
 
     site = await mongodb.get_site(handoff["site_id"])
-    if not can_access_handoff_session(user, handoff["site_id"], site):
+    if not can_access_handoff_session(user, handoff, site):
         raise HTTPException(status_code=403, detail="Access denied")
     
     if handoff["status"] == "resolved":
@@ -587,8 +586,7 @@ async def stream_handoff_queue(
 
     Same visibility rules as GET .../handoff/queue: agents see unassigned items and items assigned to them.
     """
-    user = await _get_user_from_token(token)
-    if not user:
+    if not await _get_user_from_token(token):
         async def _unauth():
             yield f"event: error\ndata: {json.dumps({'error': 'Unauthorized'})}\n\n"
         return StreamingResponse(_unauth(), media_type="text/event-stream", status_code=401)
@@ -604,6 +602,12 @@ async def stream_handoff_queue(
                     break
 
                 try:
+                    # The account can lose access while the stream is open.
+                    user = await _get_user_from_token(token)
+                    if not user:
+                        yield f"event: error\ndata: {json.dumps({'error': 'Unauthorized'})}\n\n"
+                        break
+
                     effective_site_id = site_id if (site_id and site_id != "all") else None
 
                     if effective_site_id:

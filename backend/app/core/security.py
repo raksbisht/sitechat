@@ -1,6 +1,7 @@
 """
 Security utilities and middleware for the SiteChat application.
 """
+import ipaddress
 import re
 import secrets
 import html
@@ -242,21 +243,33 @@ def log_security_warnings():
 # Rate Limiting Helpers
 # ===========================================
 
+def _is_trusted_proxy(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(ip in network for network in settings.trusted_proxy_networks)
+
+
 def get_client_ip(request: Request) -> str:
-    """Get the real client IP, considering proxies."""
-    # Check X-Forwarded-For header (for reverse proxies)
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        # Get the first IP in the chain (original client)
-        return forwarded_for.split(",")[0].strip()
+    """
+    Get the visitor's IP address.
     
-    # Check X-Real-IP header
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip:
-        return real_ip
+    Anyone can send an X-Forwarded-For header, so it only counts when the request comes
+    from a trusted proxy. Each proxy adds the address it was called from at the end, so
+    the last address that is not itself a trusted proxy is the visitor's.
+    """
+    address = request.client.host if request.client else "unknown"
+    if not _is_trusted_proxy(address):
+        return address
     
-    # Fall back to direct client IP
-    return request.client.host if request.client else "unknown"
+    forwarded = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if not forwarded:
+        return request.headers.get("x-real-ip") or address
+    for hop in reversed(forwarded):
+        if not _is_trusted_proxy(hop):
+            return hop
+    return forwarded[0]
 
 
 # ===========================================
@@ -287,7 +300,7 @@ def match_domain_pattern(domain: str, pattern: str) -> bool:
         return False
     
     domain = domain.lower()
-    pattern = pattern.lower()
+    pattern = extract_domain_from_url(pattern) or ""
     
     # Exact match
     if domain == pattern:

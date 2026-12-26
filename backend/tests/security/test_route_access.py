@@ -102,7 +102,9 @@ def client_as(db):
             app.dependency_overrides[require_auth] = lambda: user
         return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
-    with patch("app.routes.qa.get_mongodb", get_db), patch("app.routes.chat.get_mongodb", get_db), \
+    with patch("app.routes.qa.get_mongodb", get_db), patch("app.routes.auth.get_mongodb", get_db), \
+         patch("app.routes.triggers.get_mongodb", get_db), patch("app.routes.handoff.get_mongodb", get_db), \
+         patch("app.routes.sites.get_mongodb", get_db), patch("app.routes.chat.get_mongodb", get_db), \
          patch("app.routes.admin.get_mongodb", get_db), patch("app.routes.analytics.get_mongodb", get_db), \
          patch("app.routes.qa.get_rag_engine"), patch("app.routes.admin.get_vector_store"):
         yield make
@@ -136,6 +138,69 @@ async def test_qa_routes_are_limited_to_the_site(client_as, db, method, path):
     db.create_qa_pair.assert_not_called()
     db.update_qa_pair.assert_not_called()
     db.delete_qa_pair.assert_not_called()
+
+
+TRIGGERS = "/api/sites/s1/triggers"
+TRIGGER = {"name": "T", "message": "Hi", "conditions": [{"type": "time", "value": 5, "operator": "gte"}]}
+TRIGGER_CHANGES = [
+    ("POST", TRIGGERS, TRIGGER), ("PUT", f"{TRIGGERS}/cooldown?cooldown_ms=10000", None),
+    ("PUT", f"{TRIGGERS}/t1", {"message": "New"}), ("DELETE", f"{TRIGGERS}/t1", None),
+    ("POST", f"{TRIGGERS}/reorder", {"trigger_ids": ["t1"]}), ("POST", f"{TRIGGERS}/defaults", None),
+]
+
+
+@pytest.mark.parametrize("method,path,body", TRIGGER_CHANGES)
+async def test_only_owner_and_admin_change_triggers(client_as, db, method, path, body):
+    for user in (OTHER, AGENT, OTHER_AGENT):
+        assert (await client_as(user).request(method, path, json=body)).status_code == 403
+    before = await db.get_site_triggers("s1")
+    assert before["triggers"] == []
+    created = await client_as(OWNER).post(TRIGGERS, json=TRIGGER)
+    assert created.status_code == 200
+    response = await client_as(OWNER).request(method, path.replace("t1", created.json()["id"]), json=body)
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("path", [TRIGGERS, "/api/analytics/triggers/s1"])
+async def test_triggers_are_shown_to_site_members_only(client_as, path):
+    for user in (OTHER, OTHER_AGENT):
+        assert (await client_as(user).get(path)).status_code == 403
+    assert (await client_as(AGENT).get(path)).status_code == 200
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("GET", "/api/handoff/h1/full", None),
+    ("PUT", "/api/handoff/h1/status", {"status": "resolved"}),
+    ("POST", "/api/handoff/h1/agent-message", {"content": "Hi"}),
+])
+async def test_agents_cannot_use_a_colleagues_handoff(client_as, db, method, path, body):
+    db.get_handoff_session = AsyncMock(return_value={
+        "handoff_id": "h1", "site_id": "s1", "status": "active", "assigned_agent_id": "colleague"})
+    db.update_handoff_status = db.add_handoff_message = AsyncMock(return_value={"status": "active"})
+    assert (await client_as(AGENT).request(method, path, json=body)).status_code == 403
+    db.update_handoff_status.assert_not_called()
+    for user in (OWNER, ADMIN):
+        assert (await client_as(user).request(method, path, json=body)).status_code == 200
+
+
+async def test_handoff_status_must_be_known(client_as, db):
+    db.get_handoff_session = AsyncMock(return_value={"handoff_id": "h1", "site_id": "s1", "status": "active"})
+    response = await client_as(OWNER).put("/api/handoff/h1/status", json={"status": "banana"})
+    assert response.status_code == 422
+
+
+async def test_public_site_config_leaves_out_private_settings(client_as, db):
+    await db.update_site("s1", {"config": {
+        "appearance": {"chat_title": "Shop"}, "behavior": {"system_prompt": "SECRET"},
+        "security": {"allowed_domains": ["one.example"]}}})
+    for user in (None, OTHER):
+        with patch("app.services.auth.AuthService.get_user_by_token", AsyncMock(return_value=user)):
+            response = await client_as(None).get("/api/sites/s1/config", headers={"Authorization": "Bearer x"})
+        assert response.json()["appearance"]["chat_title"] == "Shop"
+        assert "SECRET" not in response.text and "one.example" not in response.text
+    with patch("app.services.auth.AuthService.get_user_by_token", AsyncMock(return_value=OWNER)):
+        response = await client_as(None).get("/api/sites/s1/config", headers={"Authorization": "Bearer x"})
+    assert "SECRET" in response.text and "one.example" in response.text
 
 
 @pytest.mark.parametrize("user", [OWNER, AGENT, ADMIN])

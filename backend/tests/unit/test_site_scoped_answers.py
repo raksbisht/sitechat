@@ -16,6 +16,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from app.config import Settings, settings
+from app.config import settings
 from app.database.vector_store import VectorStore
 from app.services.rag_engine import RAGEngine
 
@@ -56,12 +57,12 @@ def chat(store):
     sites = [SITE_A, SITE_B]
     llm = SimpleNamespace(prompt=None, system=None)
 
-    async def generate(prompt, system_prompt=None, **_):
-        llm.prompt, llm.system = prompt, system_prompt
+    async def generate(prompt, system_prompt=None, **options):
+        llm.prompt, llm.system, llm.options = prompt, system_prompt, options
         return "answer"
 
-    async def generate_stream(prompt, system_prompt=None, **_):
-        llm.prompt, llm.system = prompt, system_prompt
+    async def generate_stream(prompt, system_prompt=None, **options):
+        llm.prompt, llm.system, llm.options = prompt, system_prompt, options
         yield "answer"
 
     async def find_one(query):
@@ -195,3 +196,17 @@ def test_search_waits_for_a_running_index_update(store):
     searcher.join(timeout=5)
 
     assert len(results) == 2
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_answers_follow_the_sites_behavior_settings(chat, stream):
+    plain = await chat("hello", stream=stream, site_id="site-b")
+    assert "Speak like a pirate" not in plain.system
+    assert plain.options == {"temperature": settings.LLM_TEMPERATURE, "max_tokens": settings.LLM_MAX_TOKENS}
+
+    behavior = {"system_prompt": "Speak like a pirate", "temperature": 0, "max_tokens": 80}
+    chat.sites.append({"site_id": "site-p", "url": "https://p.example", "config": {"behavior": behavior}})
+    pirate = await chat("hello", stream=stream, site_id="site-p")
+    assert pirate.system.startswith("You are a helpful assistant")
+    assert "Speak like a pirate" in pirate.system
+    assert pirate.options == {"temperature": 0, "max_tokens": 80}

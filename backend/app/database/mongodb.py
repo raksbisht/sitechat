@@ -819,8 +819,9 @@ class MongoDB:
         return result.modified_count > 0
     
     async def delete_site(self, site_id: str) -> bool:
-        """Delete a site."""
+        """Delete a site and the records of its uploaded documents."""
         result = await self.db.sites.delete_one({"site_id": site_id})
+        await self.db.documents.delete_many({"site_id": site_id})
         return result.deleted_count > 0
     
     # ==================== Proactive Chat Triggers ====================

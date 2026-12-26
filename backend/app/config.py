@@ -3,10 +3,13 @@ Configuration settings for the SiteChat Platform.
 Supports multiple providers for LLM, embeddings, vector store, database, storage, and cache.
 """
 import secrets
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pydantic_settings import BaseSettings
 from pydantic import field_validator
-from functools import lru_cache
-from typing import Literal, Optional, List
+from functools import cached_property, lru_cache
+from typing import Literal, Optional, List, Union
+
+IPNetwork = Union[IPv4Network, IPv6Network]
 
 
 class Settings(BaseSettings):
@@ -37,6 +40,18 @@ class Settings(BaseSettings):
     
     # Trusted hosts for production
     TRUSTED_HOSTS: str = "localhost,127.0.0.1"
+    
+    # Reverse proxies whose X-Forwarded-For header gives the visitor's IP address, as
+    # comma-separated IPs or networks. The default covers proxies on this machine or its
+    # private network. Add your CDN's networks if it connects to the app directly.
+    TRUSTED_PROXIES: str = (
+        "127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7"
+    )
+    
+    @cached_property
+    def trusted_proxy_networks(self) -> List[IPNetwork]:
+        """Parse TRUSTED_PROXIES into networks."""
+        return [ip_network(p.strip(), strict=False) for p in self.TRUSTED_PROXIES.split(",") if p.strip()]
     
     # Security headers
     ENABLE_SECURITY_HEADERS: bool = True

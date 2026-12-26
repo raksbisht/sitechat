@@ -10,6 +10,7 @@ RAG Engine with all best practices:
 """
 import asyncio
 import re
+from dataclasses import dataclass
 from typing import List, Dict, Optional, Tuple, AsyncGenerator
 from datetime import datetime
 from langchain_core.documents import Document
@@ -20,7 +21,7 @@ from app.config import settings
 from app.core.url_guard import is_page_of_site
 from app.database import get_mongodb, get_vector_store
 from app.services.ollama import get_ollama_service
-from app.models.schemas import ChatResponse, SourceDocument
+from app.models.schemas import ChatResponse, SiteBehaviorConfig, SourceDocument
 
 
 def _truncate_text(text: str, max_chars: int) -> str:
@@ -45,6 +46,16 @@ def _belongs_to_site(doc: Document, site_url: str, site_id: Optional[str]) -> bo
     return is_page_of_site(url, site_url)
 
 
+@dataclass(frozen=True)
+class ChatSite:
+    """The site a chat request is for, and how its owner wants the assistant to answer."""
+    url: Optional[str] = None
+    name: Optional[str] = None
+    instructions: str = ""
+    temperature: float = settings.LLM_TEMPERATURE
+    max_tokens: int = settings.LLM_MAX_TOKENS
+
+
 class RAGEngine:
     """RAG Engine with production-ready features."""
     
@@ -56,25 +67,38 @@ class RAGEngine:
         self._qa_cache: Dict[str, List[Dict]] = {}  # Cache Q&A pairs by site_id
         self._qa_embeddings_cache: Dict[str, List[Tuple[str, List[float]]]] = {}  # Cache Q&A embeddings
     
-    async def resolve_site(self, site_id: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    async def resolve_site(self, site_id: Optional[str]) -> ChatSite:
         """
-        Return the URL and name of the site a chat request is for.
+        Return the site a chat request is for.
         
         Raises UnknownSiteError instead of falling back to every site's content.
-        Without a site_id, both are None, which is only allowed when there are no
+        Without a site_id, the result is empty, which is only allowed when there are no
         other sites whose content could leak.
         """
         mongodb = await get_mongodb()
         if not site_id:
             if await mongodb.db.sites.count_documents({}, limit=2) > 1:
                 raise UnknownSiteError("site_id is required")
-            return None, None
+            return ChatSite()
         
         site = await mongodb.db.sites.find_one({"site_id": site_id})
         if not site:
             raise UnknownSiteError("Site not found")
         url = site.get("url", "").rstrip("/")
-        return url, site.get("name") or url.replace("https://", "").replace("http://", "")
+        name = site.get("name") or url.replace("https://", "").replace("http://", "")
+        
+        saved = (site.get("config") or {}).get("behavior")
+        if not saved:
+            return ChatSite(url, name)
+        behavior = SiteBehaviorConfig(**saved)
+        is_default = behavior.system_prompt == SiteBehaviorConfig().system_prompt
+        return ChatSite(
+            url,
+            name,
+            instructions="" if is_default else behavior.system_prompt.strip(),
+            temperature=behavior.temperature,
+            max_tokens=behavior.max_tokens,
+        )
     
     async def _check_qa_match(
         self,
@@ -189,7 +213,7 @@ class RAGEngine:
         """
         mongodb = await get_mongodb()
         
-        site_url_filter, site_name = await self.resolve_site(site_id)
+        site = await self.resolve_site(site_id)
         
         try:
             # 1–3. Overlap I/O: history + Q&A match, and optionally vector retrieval (speculative prefetch).
@@ -200,7 +224,7 @@ class RAGEngine:
                 history, qa_match, retrieved_docs = await asyncio.gather(
                     mongodb.get_conversation_history(session_id),
                     self._check_qa_match(rewritten_query, site_id),
-                    self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id),
+                    self._retrieve_documents(rewritten_query, site_url_filter=site.url, site_id=site_id),
                 )
             else:
                 history, qa_match = await asyncio.gather(
@@ -254,7 +278,7 @@ class RAGEngine:
             
             # 4. No Q&A match - use prefetched retrieval or fetch now
             if retrieved_docs is None:
-                retrieved_docs = await self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id)
+                retrieved_docs = await self._retrieve_documents(rewritten_query, site_url_filter=site.url, site_id=site_id)
             
             # 5. Grade documents for relevance
             relevant_docs = await self._grade_documents(rewritten_query, retrieved_docs)
@@ -268,7 +292,7 @@ class RAGEngine:
                 context=context,
                 history=history,
                 user_id=user_id,
-                site_name=site_name
+                site=site
             )
             
             # 8. Follow-up suggestions are disabled to avoid an extra LLM call.
@@ -314,26 +338,26 @@ class RAGEngine:
         """Stream a chat response (history + retrieval run in parallel)."""
         mongodb = await get_mongodb()
 
-        site_url_filter, site_name = await self.resolve_site(site_id)
+        site = await self.resolve_site(site_id)
 
         try:
             rewritten_query = message
             history, retrieved_docs = await asyncio.gather(
                 mongodb.get_conversation_history(session_id),
-                self._retrieve_documents(rewritten_query, site_url_filter=site_url_filter, site_id=site_id),
+                self._retrieve_documents(rewritten_query, site_url_filter=site.url, site_id=site_id),
             )
             relevant_docs = await self._grade_documents(rewritten_query, retrieved_docs)
             context, sources = self._build_context(relevant_docs)
 
             prompt = self._build_prompt(message, context, history)
-            system_prompt = self._get_system_prompt(site_name)
+            system_prompt = self._get_system_prompt(site.name, site.instructions)
 
             full_response = ""
             async for chunk in self.ollama.generate_stream(
                 prompt,
                 system_prompt,
-                temperature=settings.LLM_TEMPERATURE,
-                max_tokens=settings.LLM_MAX_TOKENS,
+                temperature=site.temperature,
+                max_tokens=site.max_tokens,
             ):
                 full_response += chunk
                 yield chunk
@@ -476,16 +500,23 @@ Rewritten search query (just the query, no explanation):"""
         context = "\n\n---\n\n".join(context_parts)
         return context, sources
     
-    def _get_system_prompt(self, site_name: str = None) -> str:
-        """Get the system prompt for the chatbot (kept compact for lower latency)."""
+    def _get_system_prompt(self, site_name: str = None, instructions: str = "") -> str:
+        """
+        Get the system prompt for the chatbot (kept compact for lower latency).
+        
+        The site owner's own instructions come last, because models follow those best.
+        """
         site_desc = site_name if site_name else "this website"
-        return (
+        prompt = (
             f"You are a helpful assistant for {site_desc}. "
             "Answer in plain language; default to a short reply (a few sentences) unless the user asks for steps, a list, or depth. "
             "Only answer based on the information you have about this website. Never make up information or guess. "
             "Never say phrases like \"based on the context\" or \"according to the provided information\". "
             "If you lack information, say you're not sure. Use short paragraphs; bullets for lists."
         )
+        if instructions:
+            prompt += f"\n\nAlways follow these instructions from the website's owner:\n{instructions}"
+        return prompt
     
     def _build_prompt(
         self,
@@ -522,11 +553,11 @@ Answer the user's question naturally and conversationally. Be brief by default; 
         context: str,
         history: List[Dict],
         user_id: str = None,
-        site_name: str = None
+        site: ChatSite = ChatSite()
     ) -> str:
         """Generate the response using the LLM."""
         prompt = self._build_prompt(question, context, history)
-        system_prompt = self._get_system_prompt(site_name)
+        system_prompt = self._get_system_prompt(site.name, site.instructions)
         
         # Add user-specific context if available
         if user_id:
@@ -538,8 +569,8 @@ Answer the user's question naturally and conversationally. Be brief by default; 
         response = await self.ollama.generate(
             prompt,
             system_prompt,
-            temperature=settings.LLM_TEMPERATURE,
-            max_tokens=settings.LLM_MAX_TOKENS,
+            temperature=site.temperature,
+            max_tokens=site.max_tokens,
         )
         return response.strip()
     

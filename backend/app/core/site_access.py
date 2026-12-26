@@ -39,12 +39,10 @@ def can_view_site(user: Dict[str, Any], site: Dict[str, Any]) -> bool:
     return site.get("user_id") == str(user.get("_id"))
 
 
-def can_access_handoff_session(user: Dict[str, Any], site_id: str, site: Optional[Dict[str, Any]]) -> bool:
-    """Claim/reply to handoffs for this site."""
-    if not site:
+def can_access_handoff_session(user: Dict[str, Any], handoff: Dict[str, Any], site: Optional[Dict[str, Any]]) -> bool:
+    """Open, claim and reply to a handoff. Agents cannot use one that is assigned to a colleague."""
+    if not site or not can_view_site(user, site):
         return False
-    if is_admin(user):
-        return True
     if is_agent(user):
-        return site_id in assigned_site_ids(user)
-    return site.get("user_id") == str(user.get("_id"))
+        return handoff.get("assigned_agent_id") in (None, "", str(user.get("_id")))
+    return True

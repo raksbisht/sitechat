@@ -4,8 +4,8 @@ Embed API routes for generating embeddable chat widgets.
 import os
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, HttpUrl
-from typing import Optional, List
+from pydantic import AnyUrl, BaseModel, UrlConstraints
+from typing import Annotated, Optional, List
 from loguru import logger
 from datetime import datetime
 import hashlib
@@ -25,8 +25,8 @@ _sri_hash_cache = {}
 
 
 class SetupRequest(BaseModel):
-    """Request to set up a new chatbot for a website."""
-    url: HttpUrl
+    """Request to set up a new chatbot for a website, or with a docs:// URL for documents only."""
+    url: Annotated[AnyUrl, UrlConstraints(max_length=2083, allowed_schemes=["http", "https", "docs"], host_required=True)]
     name: Optional[str] = None
     max_pages: Optional[int] = 50
 
@@ -124,7 +124,9 @@ async def setup_chatbot(
     
     # Extract domain from URL for auto-whitelisting
     from app.core.security import extract_domain_from_url
-    site_domain = extract_domain_from_url(url)
+    has_website = request.url.scheme != "docs"
+    site_domain = (extract_domain_from_url(url) or "").removeprefix("www.") if has_website else None
+    status = "crawling" if has_website else "completed"
     
     # Use provider interface to create or update site
     if existing:
@@ -132,7 +134,7 @@ async def setup_chatbot(
             "url": url,
             "name": site_name,
             "user_id": user_id,
-            "status": "crawling"
+            "status": status
         })
     else:
         await mongodb.create_site({
@@ -140,7 +142,7 @@ async def setup_chatbot(
             "url": url,
             "name": site_name,
             "user_id": user_id,
-            "status": "crawling",
+            "status": status,
             "config": {
                 "security": {
                     "allowed_domains": [site_domain, f"*.{site_domain}"] if site_domain else [],
@@ -151,7 +153,8 @@ async def setup_chatbot(
             }
         })
     
-    background_tasks.add_task(crawl_and_index_site, url, site_id, request.max_pages or 50)
+    if has_website:
+        background_tasks.add_task(crawl_and_index_site, url, site_id, request.max_pages or 50)
     
     api_url = get_embed_url(http_request)
     sri_hash = get_widget_sri_hash()
@@ -187,8 +190,11 @@ async def setup_chatbot(
     return SetupResponse(
         site_id=site_id,
         embed_script=embed_script,
-        status="crawling",
-        message=f"Crawling started for {site_name}. The chatbot will be ready once crawling completes."
+        status=status,
+        message=(
+            f"Crawling started for {site_name}. The chatbot will be ready once crawling completes."
+            if has_website else f"{site_name} is ready for documents."
+        )
     )
 
 

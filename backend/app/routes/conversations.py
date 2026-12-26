@@ -11,6 +11,7 @@ import json
 import csv
 import io
 
+from app.core.csv_export import csv_cell
 from app.database.mongodb import get_mongodb
 from app.routes.auth import require_auth, require_admin
 from app.core.site_access import is_admin, is_agent, assigned_site_ids, can_view_site
@@ -571,8 +572,8 @@ async def export_conversations(
         ])
 
         for conv in conversations:
-            session_id = conv.get("session_id", "")
-            site_id = conv.get("site_id", "")
+            session_id = csv_cell(conv.get("session_id", ""))
+            site_id = csv_cell(conv.get("site_id", ""))
             created_at = conv.get("created_at", "")
             updated_at = conv.get("updated_at", "")
 
@@ -585,7 +586,7 @@ async def export_conversations(
                         created_at,
                         updated_at,
                         msg.get("role", ""),
-                        msg.get("content", ""),
+                        csv_cell(msg.get("content", "")),
                         msg.get("timestamp", ""),
                         msg.get("feedback", "")
                     ])

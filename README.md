@@ -133,7 +133,7 @@ Highlights from the latest platform and dashboard work:
 
 - **JWT on conversation routes** — Listing, search, detail, notes, tags, status, export, delete, and related operations require a valid Bearer token.
 - **Role-scoped data** — **Admins** see all sites (optional `site_id` filter). **Support agents** see only conversations for sites in `assigned_site_ids` (multi-site queries use a `site_id` `$in` filter). **Site owners** see only their own sites’ conversations.
-- **Agent restrictions** — Agents cannot export conversations or delete (single or bulk). **`POST /api/conversations/auto-close`** is **admin-only**. Exports for non-admins require explicit `site_id` and/or `session_ids` scoped to sites they can access.
+- **Agent restrictions** — Agents cannot export conversations or delete (single or bulk). **`POST /api/conversations/auto-close`** is **admin-only**. Exports for non-admins require explicit `site_id` and/or `session_ids` scoped to sites they can access. In the dashboard, agents see only a site's **Embed**, **Training** and **Leads** tabs.
 
 ### Human handoff and widget
 
@@ -175,7 +175,7 @@ Highlights from the latest platform and dashboard work:
 <details open>
 <summary><strong>Site & Document Management</strong></summary>
 
-- **Website Crawling** - Automatically crawl and index website content with status tracking
+- **Website Crawling** - Automatically crawl and index the address you enter and the pages below it, with status tracking
 - **Multi-site Support** - Manage multiple websites from a single dashboard
 - **Scheduled Re-crawling** - Daily/weekly/monthly auto-crawl with URL filtering
 - **Document Upload** - PDF, DOCX, TXT, MD with automatic chunking and vector embeddings
@@ -463,7 +463,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ### Default Login
 
 - **Email**: admin@sitechat.in
-- **Password**: Admin123!
+- **Password**: the value of `ADMIN_PASSWORD` in `backend/.env`
 
 > ⚠️ **Change these credentials in production!**
 
@@ -744,7 +744,9 @@ CORS_ORIGINS=https://yourdomain.com,https://app.yourdomain.com
 TRUSTED_HOSTS=yourdomain.com,app.yourdomain.com
 ```
 
-These are the origins that may use the whole API, such as a dashboard on another domain. You don't need to list the websites that embed the widget: any website can load it and make the requests it needs, none of which use a login.
+These are the origins that may use the whole API, such as a dashboard on another domain. You don't need to list the websites that embed the widget: any website can load it and make the requests it needs, none of which use a login. To limit which websites may use a site's widget, see [Domain Whitelisting](#domain-whitelisting).
+
+The login limit counts attempts per visitor address. Behind a reverse proxy, the address comes from the `X-Forwarded-For` header, which is only trusted from `TRUSTED_PROXIES`. The default covers proxies on the same machine or private network. If a CDN connects to the app directly, add its networks to the list.
 
 ### 4. Set Strong Admin Credentials
 
@@ -825,6 +827,8 @@ Restrict where your widget can be embedded:
 2. Navigate to the "Security" tab
 3. Add allowed domains (supports wildcards like `*.example.com`)
 4. Enable "Enforce domain validation" to reject unauthorized domains
+
+On other websites the widget doesn't appear, and the server refuses its chat, lead and handoff requests.
 
 #### API Endpoints
 

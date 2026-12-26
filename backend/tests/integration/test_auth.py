@@ -242,8 +242,10 @@ class TestAuthEndpoints:
         assert patch.status_code == 200
         assert patch.json()["must_change_password"] is False
 
-        allowed = await client.get("/api/sites", headers=headers)
-        assert allowed.status_code == 200
+        # The password change ended the old session and returned a new one.
+        assert (await client.get("/api/sites", headers=headers)).status_code == 401
+        headers = {"Authorization": f"Bearer {patch.json()['access_token']}"}
+        assert (await client.get("/api/sites", headers=headers)).status_code == 200
 
     @pytest.mark.asyncio
     async def test_ensure_admin_migrates_legacy_admin_must_change_password(self, mock_database):

@@ -7,9 +7,10 @@ from pydantic import BaseModel, EmailStr, field_validator
 
 from app.database import get_mongodb
 from app.core.security import get_client_ip
+from app.core.site_access import can_manage_site, can_view_site
 from app.services.auth import (
     AuthService, UserCreate, UserLogin, UserResponse, TokenResponse,
-    UserRole, create_access_token, decode_token, user_to_response,
+    UserRole, ProfileResponse, create_user_token, must_set_password, user_to_response,
     AgentCreate, AgentUpdate, ProfileUpdate, SiteOwnerUpdate,
 )
 
@@ -51,14 +52,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     if not credentials:
         return None
     
-    token_data = decode_token(credentials.credentials)
-    if not token_data or not token_data.user_id:
-        return None
-    
-    mongodb = await get_mongodb()
-    auth_service = AuthService(mongodb)
-    user = await auth_service.get_user_by_id(token_data.user_id)
-    return user
+    return await AuthService(await get_mongodb()).get_user_by_token(credentials.credentials)
 
 
 async def require_auth(
@@ -72,25 +66,15 @@ async def require_auth(
             headers={"WWW-Authenticate": "Bearer"}
         )
     
-    token_data = decode_token(credentials.credentials)
-    if not token_data or not token_data.user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"}
-        )
-    
-    mongodb = await get_mongodb()
-    auth_service = AuthService(mongodb)
-    user = await auth_service.get_user_by_id(token_data.user_id)
-    
+    user = await AuthService(await get_mongodb()).get_user_by_token(credentials.credentials)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found"
+            detail="Invalid or expired session",
+            headers={"WWW-Authenticate": "Bearer"}
         )
 
-    if user.get("role") == UserRole.ADMIN.value and user.get("must_change_password"):
+    if must_set_password(user):
         path = request.url.path.rstrip("/") or "/"
         allowed = path == _ADMIN_PASSWORD_RESET_PATH and request.method in ("GET", "PATCH")
         if not allowed:
@@ -121,6 +105,27 @@ async def require_admin_or_user(user: dict = Depends(require_auth)) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied"
         )
+    return user
+
+
+async def _get_existing_site(site_id: str) -> dict:
+    site = await (await get_mongodb()).get_site(site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return site
+
+
+async def require_site_user(site_id: str, user: dict = Depends(require_auth)) -> dict:
+    """The site's owner, an admin, or a support agent assigned to the site."""
+    if not can_view_site(user, await _get_existing_site(site_id)):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return user
+
+
+async def require_site_manager(site_id: str, user: dict = Depends(require_auth)) -> dict:
+    """The site's owner or an admin."""
+    if not can_manage_site(user, await _get_existing_site(site_id)):
+        raise HTTPException(status_code=403, detail="Access denied")
     return user
 
 
@@ -162,14 +167,8 @@ async def login(request: Request, credentials: UserLogin):
             detail="Invalid email or password"
         )
     
-    access_token = create_access_token(data={
-        "sub": str(user["_id"]),
-        "email": user["email"],
-        "role": user["role"]
-    })
-    
     return TokenResponse(
-        access_token=access_token,
+        access_token=create_user_token(user),
         user=user_to_response(user)
     )
 
@@ -179,7 +178,7 @@ async def get_me(user: dict = Depends(require_auth)):
     return user_to_response(user)
 
 
-@router.patch("/me", response_model=UserResponse)
+@router.patch("/me", response_model=ProfileResponse)
 async def update_me(data: ProfileUpdate, user: dict = Depends(require_auth)):
     mongodb = await get_mongodb()
     auth_service = AuthService(mongodb)
@@ -189,7 +188,10 @@ async def update_me(data: ProfileUpdate, user: dict = Depends(require_auth)):
         raise HTTPException(status_code=400, detail=str(e))
     if not updated:
         raise HTTPException(status_code=404, detail="User not found")
-    return user_to_response(updated)
+    response = ProfileResponse(**user_to_response(updated).model_dump())
+    if data.new_password:
+        response.access_token = create_user_token(updated)
+    return response
 
 
 @router.post("/users", response_model=UserResponse)

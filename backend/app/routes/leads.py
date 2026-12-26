@@ -18,6 +18,8 @@ from app.models.schemas import (
     LeadCreate, Lead, LeadListItem, LeadListResponse
 )
 from app.core.security import get_client_ip
+from app.core.csv_export import csv_cell
+from app.core.widget_access import check_widget_origin
 
 limiter = Limiter(key_func=get_client_ip)
 
@@ -44,6 +46,7 @@ async def capture_lead(request: Request, body: LeadCreate):
         return {"success": True, "lead_id": "blocked", "message": "Lead captured successfully"}
 
     mongodb = await get_mongodb()
+    await check_widget_origin(request, mongodb, body.site_id)
 
     if not body.email and not body.name:
         raise HTTPException(
@@ -153,11 +156,11 @@ async def export_leads(
             captured_at = captured_at.strftime("%Y-%m-%d %H:%M:%S")
         
         writer.writerow([
-            lead.get("email", ""),
-            lead.get("name", ""),
+            csv_cell(lead.get("email", "")),
+            csv_cell(lead.get("name", "")),
             captured_at,
             lead.get("source", "chat"),
-            lead.get("session_id", "")
+            csv_cell(lead.get("session_id", ""))
         ])
     
     output.seek(0)

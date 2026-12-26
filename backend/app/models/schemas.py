@@ -3,7 +3,7 @@ Pydantic models for API request/response schemas.
 """
 import uuid
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Literal, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
 
@@ -616,7 +616,7 @@ class HandoffAbandonRequest(BaseModel):
 
 class HandoffStatusUpdate(BaseModel):
     """Request model for updating handoff status."""
-    status: str = Field(..., description="New status: active, resolved, abandoned")
+    status: Literal["active", "resolved", "abandoned"] = Field(..., description="New status")
     resolution_note: Optional[str] = Field(None, description="Note about resolution")
 
 

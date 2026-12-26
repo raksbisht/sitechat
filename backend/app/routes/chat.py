@@ -13,6 +13,7 @@ from app.database import get_mongodb
 from app.config import settings
 from app.core.security import get_client_ip
 from app.core.site_access import is_agent
+from app.core.widget_access import check_widget_chat
 from app.routes.auth import require_admin, require_auth
 from app.routes.conversations import ensure_conversation_access
 
@@ -61,6 +62,7 @@ async def chat(request: Request, body: ChatRequest):
     - **user_id**: Optional user ID for long-term memory
     - **stream**: Whether to stream the response (use /stream endpoint instead)
     """
+    await check_widget_chat(request, await get_mongodb(), body.site_id, body.session_id)
     try:
         rag_engine = get_rag_engine()
 
@@ -97,6 +99,7 @@ async def chat_stream(request: Request, body: ChatRequest):
     
     Returns Server-Sent Events (SSE) with the response chunks.
     """
+    await check_widget_chat(request, await get_mongodb(), body.site_id, body.session_id)
     try:
         rag_engine = get_rag_engine()
         # Check the site before the stream starts, while the status code can still be set.

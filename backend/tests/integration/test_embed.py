@@ -192,6 +192,18 @@ class TestSetupChatbotEndpoint:
         assert data["status"] == "crawling"
     
     @pytest.mark.asyncio
+    async def test_setup_documents_only(self, authenticated_client, mock_database):
+        """A docs:// site has no website, so nothing is crawled and it is ready at once."""
+        with patch("app.routes.embed.crawl_and_index_site", new_callable=AsyncMock) as crawl:
+            response = await authenticated_client.post(
+                "/api/embed/setup", json={"url": "docs://handbook1", "name": "Handbook"}
+            )
+        
+        assert response.status_code == 200
+        assert response.json()["status"] == "completed"
+        crawl.assert_not_called()
+    
+    @pytest.mark.asyncio
     async def test_setup_chatbot_invalid_url(self, authenticated_client):
         """Test setup with invalid URL."""
         response = await authenticated_client.post(
