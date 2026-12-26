@@ -1229,6 +1229,8 @@ function initMobileSidebar() {
     });
 
     backBtn?.addEventListener('click', () => mobileNav.trigger());
+    document.getElementById('mobile-user-avatar')?.addEventListener('click', () => switchView('settings'));
+    document.getElementById('settings-sign-out')?.addEventListener('click', logout);
 
     overlay?.addEventListener('click', closeSidebar);
 
@@ -1975,12 +1977,6 @@ function getCrawlingTabContent() {
                         <textarea id="crawl-exclude-patterns" class="form-textarea" rows="2" placeholder="/admin/*&#10;/private/*"></textarea>
                         <span class="form-hint">One pattern per line. URLs matching these will be skipped.</span>
                     </div>
-                    
-                    <label class="toggle-row">
-                        <input type="checkbox" id="crawl-notify" checked>
-                        <span class="toggle-switch"></span>
-                        Notify on completion
-                    </label>
                 </div>
             </div>
             
@@ -6886,7 +6882,7 @@ function openMemberModal(type, member) {
         emailEl.disabled = false;
         pwd.required = true;
         pwd.value = '';
-        pwdHint.textContent = 'Min. 8 characters.';
+        pwdHint.textContent = 'At least 8 characters, with an uppercase letter, a lowercase letter and a digit.';
     }
 
     const errEl = document.getElementById('member-modal-error');
@@ -7111,11 +7107,6 @@ function populateCrawlScheduleForm(data) {
         excludeEl.value = (schedule.exclude_patterns || []).join('\n');
     }
     
-    const notifyEl = document.getElementById('crawl-notify');
-    if (notifyEl) {
-        notifyEl.checked = schedule.notify_on_completion !== false;
-    }
-    
     const lastCrawlEl = document.getElementById('last-crawl-time');
     if (lastCrawlEl) {
         if (schedule.last_crawl_at) {
@@ -7180,8 +7171,7 @@ async function saveCrawlSchedule() {
             custom_cron: document.getElementById('crawl-custom-cron')?.value || null,
             max_pages: parseInt(document.getElementById('crawl-max-pages')?.value) || 50,
             include_patterns: includePatterns,
-            exclude_patterns: excludePatterns,
-            notify_on_completion: document.getElementById('crawl-notify')?.checked !== false
+            exclude_patterns: excludePatterns
         };
         
         const response = await fetch(`${API_BASE}/sites/${siteId}/crawl-schedule`, {

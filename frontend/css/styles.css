@@ -466,6 +466,7 @@ button, .btn, input, select, textarea {
 /* ===== Main Content ===== */
 .main {
     flex: 1;
+    min-width: 0;
     margin-left: 220px;
     min-height: 100vh;
     min-height: 100dvh;
@@ -6815,6 +6816,8 @@ body.is-admin .admin-only {
 }
 
 .mobile-user-avatar {
+    border: none;
+    cursor: pointer;
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -6826,6 +6829,18 @@ body.is-admin .admin-only {
     font-size: 13px;
     font-weight: 600;
     flex-shrink: 0;
+}
+
+/* Only phones need it; elsewhere the sidebar has the button */
+.settings-sign-out {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    .settings-sign-out {
+        display: block;
+        width: 100%;
+    }
 }
 
 /* Mobile sidebar overlay backdrop */
@@ -6850,6 +6865,7 @@ body.is-admin .admin-only {
     .sidebar {
         transform: translateX(-100%);
         width: 220px;
+        overflow-y: auto;
         transition: transform 0.25s ease;
         z-index: 1001;
         box-shadow: none;
@@ -9538,6 +9554,7 @@ kbd {
 @media (max-width: 640px) {
     /* Small phones: sidebar becomes a bottom nav bar */
     .sidebar {
+        overflow: visible;
         transform: none;
         width: 100%;
         height: 64px;
@@ -9564,8 +9581,8 @@ kbd {
         display: none !important;
     }
 
-    /* Hide mobile topbar — bottom nav is the nav chrome */
-    .mobile-topbar {
+    /* The bottom nav replaces the menu; the topbar keeps the back button and the account */
+    .mobile-topbar .mobile-menu-btn {
         display: none;
     }
 
@@ -9578,6 +9595,7 @@ kbd {
         width: 100%;
         height: 100%;
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-around;
         padding: 0 8px;
@@ -9601,7 +9619,6 @@ kbd {
 
     .main {
         margin-left: 0 !important;
-        padding-top: 0;
         padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
     }
 
@@ -10286,6 +10303,10 @@ body.admin-password-gate-active .app {
     .detail-settings-layout {
         flex-direction: column;
     }
+
+    .detail-settings-nav {
+        width: 100%;
+    }
 }
 
 /* ── Stats row: horizontal scroll on phones ──────────────────── */
@@ -10375,7 +10396,7 @@ body.admin-password-gate-active .app {
     }
 
     .detail-tab-content {
-        padding: 0;
+        padding: 16px 14px;
     }
 }
 
@@ -10535,6 +10556,100 @@ body.admin-password-gate-active .app {
     .side-panel {
         top: 0;
         border-radius: 0;
+    }
+}
+
+/* ── Pages: never wider than the screen ──────────────────────── */
+@media (max-width: 1024px) {
+    .conversations-layout,
+    .handoffs-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 768px) {
+    .page-container {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .conv-filters-row {
+        flex-wrap: wrap;
+    }
+
+    .conv-filters-row .filter-select {
+        flex: 1 1 40%;
+    }
+
+    /* Team rows: name and buttons first, then sites and date */
+    .members-list-header {
+        display: none;
+    }
+
+    .member-row,
+    .member-row--agents {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px 12px;
+    }
+
+    .member-row .member-actions {
+        grid-area: 1 / 2;
+    }
+
+    .member-details {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* Touch screens have no hover to reveal these buttons */
+@media (hover: none) {
+    .member-row .member-actions {
+        opacity: 1;
+    }
+}
+
+/* ── Account settings: sections above the form on phones ──────── */
+@media (max-width: 640px) {
+    .settings-layout {
+        flex-direction: column;
+        height: auto;
+        overflow: visible;
+    }
+
+    .settings-sidebar {
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 12px 14px;
+        border-right: none;
+        border-bottom: 1px solid var(--gray-200);
+    }
+
+    .settings-content {
+        padding: 20px 14px;
+    }
+}
+
+/* ── Chat and lead headers: buttons below the title on phones ─── */
+@media (max-width: 640px) {
+    .conversation-detail-header,
+    .leads-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .conversation-actions,
+    .leads-actions {
+        flex-wrap: wrap;
+    }
+
+    .conversation-actions > *,
+    .leads-actions > * {
+        flex: 1 1 40%;
+        justify-content: center;
     }
 }
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SiteChat - AI Chatbots for Your Website</title>
-    <link rel="stylesheet" href="/css/styles.css?v=20261226">
+    <link rel="stylesheet" href="/css/styles.css?v=20261227">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800&display=swap" rel="stylesheet">
@@ -147,7 +147,7 @@
                     </div>
                     <span class="mobile-topbar-title" id="mobile-topbar-title"></span>
                 </div>
-                <div class="mobile-user-avatar" id="mobile-user-avatar">A</div>
+                <button type="button" class="mobile-user-avatar" id="mobile-user-avatar" aria-label="Your account">A</button>
             </div>
 
             <!-- Sites View - Master-Detail Layout -->
@@ -982,6 +982,7 @@
                                     <button type="submit" class="btn btn-primary" id="profile-save-btn">Save changes</button>
                                 </div>
                             </form>
+                            <button type="button" class="btn btn-secondary settings-sign-out" id="settings-sign-out">Sign out</button>
                         </div>
 
                         <!-- Branding Panel -->
@@ -1052,7 +1053,7 @@
                                     </div>
                                     <div class="health-row">
                                         <div class="health-info">
-                                            <span class="health-name">Ollama LLM (llama3.1:8b)</span>
+                                            <span class="health-name">AI model</span>
                                             <span class="health-desc">AI response generation</span>
                                         </div>
                                         <span class="health-badge loading" id="health-ollama">Checking</span>
@@ -1831,7 +1832,7 @@
                     <div class="form-group" id="member-password-group">
                         <label class="form-label" for="member-password">Password</label>
                         <input type="password" class="form-input" id="member-password" minlength="8" placeholder="••••••••" autocomplete="new-password">
-                        <span class="form-hint" id="member-password-hint">Min. 8 characters.</span>
+                        <span class="form-hint" id="member-password-hint">At least 8 characters, with an uppercase letter, a lowercase letter and a digit.</span>
                     </div>
                     <div class="form-group" id="member-sites-group">
                         <label class="form-label">Assigned sites</label>
@@ -1853,6 +1854,6 @@
 
     <!-- Widget loads after <body> exists; hidden on dashboard via CSS (no overlay over sidebar) -->
     <script src="/widget/chatbot.js?v=3" data-site-id="713b6838215c"></script>
-    <script src="/js/app.js?v=20261226"></script>
+    <script src="/js/app.js?v=20261227"></script>
 </body>
 </html>
