@@ -1,15 +1,19 @@
 """
 Admin API routes.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
 
 from app.models.schemas import HealthCheck, SystemStats
 from app.database import get_mongodb, get_vector_store
 from app.services.ollama import get_ollama_service
 from app.config import settings
+from app.routes.auth import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
+
+# Everything except the health check.
+ADMIN_ONLY = [Depends(require_admin)]
 
 
 @router.get("/health", response_model=HealthCheck)
@@ -71,7 +75,7 @@ async def health_check():
         )
 
 
-@router.get("/stats", response_model=SystemStats)
+@router.get("/stats", response_model=SystemStats, dependencies=ADMIN_ONLY)
 async def get_stats():
     """
     Get system statistics.
@@ -105,7 +109,7 @@ async def get_stats():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/config")
+@router.get("/config", dependencies=ADMIN_ONLY)
 async def get_config():
     """
     Get current configuration (non-sensitive).
@@ -121,7 +125,7 @@ async def get_config():
     }
 
 
-@router.post("/clear-cache")
+@router.post("/clear-cache", dependencies=ADMIN_ONLY)
 async def clear_cache():
     """
     Clear all caches.
@@ -146,7 +150,7 @@ async def clear_cache():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/clear-all")
+@router.delete("/clear-all", dependencies=ADMIN_ONLY)
 async def clear_all_data():
     """
     Clear all data (conversations, pages, vectors).

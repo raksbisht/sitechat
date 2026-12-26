@@ -1,7 +1,7 @@
 """
 Chat API routes.
 """
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -12,6 +12,9 @@ from app.services.rag_engine import CHAT_ERROR_MESSAGE, UnknownSiteError, get_ra
 from app.database import get_mongodb
 from app.config import settings
 from app.core.security import get_client_ip
+from app.core.site_access import is_agent
+from app.routes.auth import require_admin, require_auth
+from app.routes.conversations import ensure_conversation_access
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
@@ -130,14 +133,15 @@ async def chat_stream(request: Request, body: ChatRequest):
 
 
 @router.get("/history/{session_id}", response_model=ConversationHistory)
-async def get_history(session_id: str):
+async def get_history(session_id: str, user: dict = Depends(require_auth)):
     """
-    Get conversation history for a session.
+    Get conversation history for a session on a site the caller can view.
     
     - **session_id**: The session ID to get history for
     """
     try:
         mongodb = await get_mongodb()
+        await ensure_conversation_access(user, mongodb, session_id)
         messages = await mongodb.get_conversation_history(session_id, limit=50)
         
         return ConversationHistory(
@@ -155,30 +159,37 @@ async def get_history(session_id: str):
             updated_at=messages[-1]["timestamp"] if messages else None
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"History error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.delete("/history/{session_id}")
-async def clear_history(session_id: str):
+async def clear_history(session_id: str, user: dict = Depends(require_auth)):
     """
-    Clear conversation history for a session.
+    Clear conversation history for a session (not agents).
     
     - **session_id**: The session ID to clear
     """
+    if is_agent(user):
+        raise HTTPException(status_code=403, detail="Access denied")
     try:
         mongodb = await get_mongodb()
+        await ensure_conversation_access(user, mongodb, session_id)
         result = await mongodb.clear_conversation(session_id)
         
         return {"success": result, "message": "Conversation cleared"}
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Clear history error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/sessions")
+@router.get("/sessions", dependencies=[Depends(require_admin)])
 async def get_sessions(limit: int = 20):
     """
     Get all conversation sessions.

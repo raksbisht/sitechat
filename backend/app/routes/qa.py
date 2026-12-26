@@ -7,7 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, Query, HTTPException, Depends
 
 from app.database.mongodb import get_mongodb
-from app.routes.auth import get_current_user
+from app.routes.auth import require_auth
+from app.core.site_access import can_view_site
 from app.services.rag_engine import get_rag_engine
 from app.models.schemas import (
     QAPair,
@@ -22,18 +23,25 @@ from app.models.schemas import (
 router = APIRouter(prefix="/api/sites/{site_id}/qa", tags=["Q&A Training"])
 
 
+async def require_site_user(site_id: str, user: dict = Depends(require_auth)) -> dict:
+    """The site's owner, an admin, or a support agent assigned to the site."""
+    mongodb = await get_mongodb()
+    site = await mongodb.get_site(site_id)
+    if not site:
+        raise HTTPException(status_code=404, detail="Site not found")
+    if not can_view_site(user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return user
+
+
 @router.post("", response_model=QAPair)
 async def create_qa_pair(
     site_id: str,
     qa_create: QAPairCreate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Create a new Q&A pair for a site."""
     mongodb = await get_mongodb()
-    
-    site = await mongodb.get_site(site_id)
-    if not site:
-        raise HTTPException(status_code=404, detail="Site not found")
     
     qa_data = {
         "site_id": site_id,
@@ -60,14 +68,10 @@ async def list_qa_pairs(
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     search: Optional[str] = Query(None, description="Search in question/answer"),
     enabled_only: bool = Query(False, description="Only return enabled Q&A pairs"),
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Get paginated list of Q&A pairs for a site."""
     mongodb = await get_mongodb()
-    
-    site = await mongodb.get_site(site_id)
-    if not site:
-        raise HTTPException(status_code=404, detail="Site not found")
     
     qa_pairs, total = await mongodb.get_qa_pairs(
         site_id=site_id,
@@ -92,14 +96,10 @@ async def list_qa_pairs(
 @router.get("/stats", response_model=QAStats)
 async def get_qa_stats(
     site_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Get Q&A statistics for a site."""
     mongodb = await get_mongodb()
-    
-    site = await mongodb.get_site(site_id)
-    if not site:
-        raise HTTPException(status_code=404, detail="Site not found")
     
     stats = await mongodb.get_qa_stats(site_id)
     return QAStats(**stats)
@@ -109,7 +109,7 @@ async def get_qa_stats(
 async def get_qa_pair(
     site_id: str,
     qa_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Get a single Q&A pair."""
     mongodb = await get_mongodb()
@@ -129,7 +129,7 @@ async def update_qa_pair(
     site_id: str,
     qa_id: str,
     qa_update: QAPairUpdate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Update a Q&A pair."""
     mongodb = await get_mongodb()
@@ -160,7 +160,7 @@ async def update_qa_pair(
 async def delete_qa_pair(
     site_id: str,
     qa_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Delete a Q&A pair."""
     mongodb = await get_mongodb()
@@ -187,17 +187,13 @@ async def delete_qa_pair(
 async def create_qa_from_conversation(
     site_id: str,
     request: QAPairFromConversation,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Create a Q&A pair from an existing conversation message."""
     mongodb = await get_mongodb()
     
-    site = await mongodb.get_site(site_id)
-    if not site:
-        raise HTTPException(status_code=404, detail="Site not found")
-    
     conv = await mongodb.get_conversation_full(request.session_id)
-    if not conv:
+    if not conv or conv.get("site_id") != site_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
     
     messages = conv.get("messages", [])
@@ -249,7 +245,7 @@ async def create_qa_from_conversation(
 async def toggle_qa_pair(
     site_id: str,
     qa_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_site_user)
 ):
     """Toggle a Q&A pair's enabled status."""
     mongodb = await get_mongodb()

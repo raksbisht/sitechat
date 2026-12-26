@@ -3,11 +3,13 @@ Analytics API routes for dashboard insights.
 """
 from datetime import datetime, timedelta
 from typing import Optional, List
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from loguru import logger
 
 from app.database import get_mongodb
+from app.routes.auth import require_auth
+from app.routes.conversations import resolve_conversation_site_scope
 
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
@@ -80,22 +82,32 @@ class RecentConversation(BaseModel):
     has_feedback: bool = Field(False, description="Whether feedback was given")
 
 
+# ==================== Access ====================
+
+async def site_query(
+    site_id: Optional[str] = Query(None, description="Filter by site ID"),
+    user: dict = Depends(require_auth)
+) -> dict:
+    """MongoDB filter for the sites the caller may see. Empty means every site (admins only)."""
+    sid, sids = await resolve_conversation_site_scope(user, await get_mongodb(), site_id)
+    if sid:
+        return {"site_id": sid}
+    if sids is not None:
+        return {"site_id": {"$in": sids}}
+    return {}
+
+
 # ==================== Analytics Endpoints ====================
 
 @router.get("/overview", response_model=AnalyticsOverview)
 async def get_analytics_overview(
-    site_id: Optional[str] = Query(None, description="Filter by site ID")
+    query: dict = Depends(site_query)
 ):
     """
     Get overview analytics for the dashboard.
     """
     try:
         mongodb = await get_mongodb()
-        
-        # Build query filter
-        query = {}
-        if site_id:
-            query["site_id"] = site_id
         
         # Get all conversations
         conversations = await mongodb.db.conversations.find(query).to_list(length=10000)
@@ -137,15 +149,12 @@ async def get_analytics_overview(
         satisfaction_rate = (positive_feedback / total_feedback * 100) if total_feedback > 0 else 0
         
         # Get active sites count
-        sites_count = await mongodb.db.sites.count_documents({"status": "ready"})
+        sites_count = await mongodb.db.sites.count_documents({**query, "status": "ready"})
 
         # Get handoff stats
-        handoff_query = {}
-        if site_id:
-            handoff_query["site_id"] = site_id
-        total_handoffs = await mongodb.db.handoff_sessions.count_documents(handoff_query)
+        total_handoffs = await mongodb.db.handoff_sessions.count_documents(query)
         resolved_handoffs = await mongodb.db.handoff_sessions.count_documents(
-            {**handoff_query, "status": "resolved"}
+            {**query, "status": "resolved"}
         )
         handoff_rate = round((total_handoffs / total_conversations * 100) if total_conversations > 0 else 0.0, 1)
 
@@ -171,7 +180,7 @@ async def get_analytics_overview(
 
 @router.get("/conversations", response_model=ConversationTrend)
 async def get_conversation_trend(
-    site_id: Optional[str] = Query(None, description="Filter by site ID"),
+    query: dict = Depends(site_query),
     period: str = Query("7d", description="Time period: 7d or 30d")
 ):
     """
@@ -185,11 +194,6 @@ async def get_conversation_trend(
         end_date = datetime.utcnow().replace(hour=23, minute=59, second=59, microsecond=999999)
         start_date = (end_date - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
         prev_start_date = start_date - timedelta(days=days)
-        
-        # Build query filter
-        query = {}
-        if site_id:
-            query["site_id"] = site_id
         
         # Get all conversations
         conversations = await mongodb.db.conversations.find(query).to_list(length=10000)
@@ -263,7 +267,7 @@ async def get_conversation_trend(
 
 @router.get("/popular-questions", response_model=List[PopularQuestion])
 async def get_popular_questions(
-    site_id: Optional[str] = Query(None, description="Filter by site ID"),
+    query: dict = Depends(site_query),
     limit: int = Query(10, description="Number of results", ge=1, le=50)
 ):
     """
@@ -271,11 +275,6 @@ async def get_popular_questions(
     """
     try:
         mongodb = await get_mongodb()
-        
-        # Build query filter
-        query = {}
-        if site_id:
-            query["site_id"] = site_id
         
         # Get all conversations
         conversations = await mongodb.db.conversations.find(query).to_list(length=10000)
@@ -325,7 +324,7 @@ async def get_popular_questions(
 
 @router.get("/sources-used", response_model=List[SourceUsage])
 async def get_sources_used(
-    site_id: Optional[str] = Query(None, description="Filter by site ID"),
+    query: dict = Depends(site_query),
     limit: int = Query(10, description="Number of results", ge=1, le=50)
 ):
     """
@@ -333,11 +332,6 @@ async def get_sources_used(
     """
     try:
         mongodb = await get_mongodb()
-        
-        # Build query filter
-        query = {}
-        if site_id:
-            query["site_id"] = site_id
         
         # Get all conversations
         conversations = await mongodb.db.conversations.find(query).to_list(length=10000)
@@ -389,7 +383,7 @@ async def get_sources_used(
 
 @router.get("/recent-conversations", response_model=List[RecentConversation])
 async def get_recent_conversations(
-    site_id: Optional[str] = Query(None, description="Filter by site ID"),
+    query: dict = Depends(site_query),
     limit: int = Query(20, description="Number of results", ge=1, le=100)
 ):
     """
@@ -397,11 +391,6 @@ async def get_recent_conversations(
     """
     try:
         mongodb = await get_mongodb()
-        
-        # Build query filter
-        query = {}
-        if site_id:
-            query["site_id"] = site_id
         
         # Get conversations sorted by updated_at
         cursor = mongodb.db.conversations.find(query).sort("updated_at", -1).limit(limit)
@@ -441,7 +430,7 @@ async def get_recent_conversations(
 
 
 @router.get("/conversations-by-site", response_model=List[SiteConversationStat])
-async def get_conversations_by_site():
+async def get_conversations_by_site(query: dict = Depends(site_query)):
     """
     Get conversation and message counts grouped by site.
     """
@@ -450,6 +439,7 @@ async def get_conversations_by_site():
 
         # Aggregate conversations grouped by site_id
         pipeline = [
+            {"$match": query},
             {"$group": {
                 "_id": "$site_id",
                 "conversation_count": {"$sum": 1},

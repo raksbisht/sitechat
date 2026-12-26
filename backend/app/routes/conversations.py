@@ -57,7 +57,7 @@ def _forbid_agent_delete(user: dict) -> None:
         raise HTTPException(status_code=403, detail="Access denied")
 
 
-async def _resolve_conversation_site_scope(
+async def resolve_conversation_site_scope(
     user: dict,
     mongodb,
     site_id: Optional[str],
@@ -97,7 +97,7 @@ async def _resolve_conversation_site_scope(
     return None, sids if sids else []
 
 
-async def _ensure_conversation_access(user: dict, mongodb, session_id: str) -> dict:
+async def ensure_conversation_access(user: dict, mongodb, session_id: str) -> dict:
     conv = await mongodb.get_conversation_full(session_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -196,7 +196,7 @@ async def list_conversations(
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid date_to format")
 
-    sid, sids = await _resolve_conversation_site_scope(user, mongodb, site_id)
+    sid, sids = await resolve_conversation_site_scope(user, mongodb, site_id)
 
     kw = dict(
         page=page,
@@ -241,7 +241,7 @@ async def search_conversations(
     """
     mongodb = await get_mongodb()
 
-    sid, sids = await _resolve_conversation_site_scope(user, mongodb, site_id)
+    sid, sids = await resolve_conversation_site_scope(user, mongodb, site_id)
 
     if sid:
         conversations, total = await mongodb.search_conversations(
@@ -296,7 +296,7 @@ async def update_conversation_status(
             detail=f"Invalid status. Must be one of: {', '.join(sorted(VALID_STATUSES))}"
         )
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.update_conversation_status(session_id, request.status)
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -316,7 +316,7 @@ async def update_conversation_priority(
             detail=f"Invalid priority. Must be one of: {', '.join(sorted(VALID_PRIORITIES))}"
         )
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.update_conversation_priority(session_id, request.priority)
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -331,7 +331,7 @@ async def update_conversation_tags(
 ):
     """Update conversation tags."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.update_conversation_tags(session_id, request.tags)
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -346,7 +346,7 @@ async def add_conversation_note(
 ):
     """Add an internal note to a conversation."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     note = await mongodb.add_conversation_note(session_id, request.content)
     return note
 
@@ -360,7 +360,7 @@ async def update_conversation_note(
 ):
     """Update an internal note."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.update_conversation_note(session_id, note_id, request.content)
     if not updated:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -375,7 +375,7 @@ async def delete_conversation_note(
 ):
     """Delete an internal note."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     deleted = await mongodb.delete_conversation_note(session_id, note_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Note not found")
@@ -390,7 +390,7 @@ async def update_conversation_visitor(
 ):
     """Update visitor identity information."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.update_conversation_visitor(
         session_id,
         visitor_name=request.visitor_name,
@@ -405,7 +405,7 @@ async def update_conversation_visitor(
 async def mark_conversation_read(session_id: str, user: dict = Depends(require_auth)):
     """Mark a conversation as read."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     await mongodb.mark_conversation_read(session_id)
     return {"session_id": session_id, "unread": False}
 
@@ -418,7 +418,7 @@ async def set_conversation_rating(
 ):
     """Set satisfaction rating for a conversation."""
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
     updated = await mongodb.set_conversation_rating(session_id, request.rating)
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -432,7 +432,7 @@ async def get_conversation(session_id: str, user: dict = Depends(require_auth)):
     """
     mongodb = await get_mongodb()
 
-    conv = await _ensure_conversation_access(user, mongodb, session_id)
+    conv = await ensure_conversation_access(user, mongodb, session_id)
 
     messages = [
         MessageDetail(
@@ -489,7 +489,7 @@ async def delete_conversation(session_id: str, user: dict = Depends(require_auth
     """
     _forbid_agent_delete(user)
     mongodb = await get_mongodb()
-    await _ensure_conversation_access(user, mongodb, session_id)
+    await ensure_conversation_access(user, mongodb, session_id)
 
     deleted = await mongodb.clear_conversation(session_id)
     if not deleted:
@@ -510,7 +510,7 @@ async def bulk_delete_conversations(
     mongodb = await get_mongodb()
 
     for sid in request.session_ids:
-        await _ensure_conversation_access(user, mongodb, sid)
+        await ensure_conversation_access(user, mongodb, sid)
 
     deleted_count = await mongodb.delete_conversations_bulk(request.session_ids)
 
