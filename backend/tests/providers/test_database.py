@@ -179,7 +179,10 @@ class TestConversationOperations:
             response_time_ms=150
         )
         
-        mock_mongodb.db.conversations.update_one.assert_called_once()
+        # One update adds the message, the other notes when the first answer came
+        added, first_response = mock_mongodb.db.conversations.update_one.await_args_list
+        assert added.args[1]["$push"]["messages"]["sources"] == sources
+        assert "first_response_at" in first_response.args[1]["$set"]
     
     @pytest.mark.asyncio
     async def test_get_conversation_history(self, mock_mongodb):
