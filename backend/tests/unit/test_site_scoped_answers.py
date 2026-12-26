@@ -83,7 +83,7 @@ def chat(store):
             await engine.chat(message, "session", **kwargs)
         return llm
 
-    with patch("app.services.rag_engine.get_ollama_service",
+    with patch("app.services.rag_engine.get_llm_service",
                return_value=SimpleNamespace(generate=generate, generate_stream=generate_stream)), \
          patch("app.services.rag_engine.get_vector_store", return_value=store), \
          patch("app.services.rag_engine.get_mongodb", AsyncMock(return_value=mongodb)):

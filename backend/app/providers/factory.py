@@ -16,6 +16,8 @@ def get_llm():
     Factory for LLM - returns LangChain chat model based on config.
     
     Supported providers: ollama, openai, anthropic, azure
+    
+    Hosted models get their temperature with each request, because many of them refuse one.
     """
     provider = settings.LLM_PROVIDER
     logger.info(f"Initializing LLM provider: {provider}")
@@ -27,7 +29,6 @@ def get_llm():
         return ChatOpenAI(
             model=settings.LLM_MODEL,
             api_key=settings.OPENAI_API_KEY,
-            temperature=settings.LLM_TEMPERATURE,
             max_tokens=settings.LLM_MAX_TOKENS
         )
     
@@ -38,7 +39,6 @@ def get_llm():
         return ChatAnthropic(
             model=settings.LLM_MODEL,
             api_key=settings.ANTHROPIC_API_KEY,
-            temperature=settings.LLM_TEMPERATURE,
             max_tokens=settings.LLM_MAX_TOKENS
         )
     
@@ -49,13 +49,14 @@ def get_llm():
         return AzureChatOpenAI(
             azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
             api_key=settings.AZURE_OPENAI_API_KEY,
+            api_version=settings.AZURE_OPENAI_API_VERSION,
             azure_deployment=settings.AZURE_OPENAI_DEPLOYMENT or settings.LLM_MODEL,
-            temperature=settings.LLM_TEMPERATURE,
+            model=settings.LLM_MODEL,
             max_tokens=settings.LLM_MAX_TOKENS
         )
     
     elif provider == "ollama":
-        from langchain_community.chat_models import ChatOllama
+        from langchain_ollama import ChatOllama
         return ChatOllama(
             model=settings.LLM_MODEL,
             base_url=settings.OLLAMA_BASE_URL,

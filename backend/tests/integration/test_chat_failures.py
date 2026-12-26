@@ -26,7 +26,7 @@ def failing_llm(sample_site):
     store = MagicMock()
     store.similarity_search_with_score.return_value = []
 
-    with patch("app.services.rag_engine.get_ollama_service", return_value=llm), \
+    with patch("app.services.rag_engine.get_llm_service", return_value=llm), \
          patch("app.services.rag_engine.get_vector_store", return_value=store), \
          patch("app.services.rag_engine.get_mongodb", AsyncMock(return_value=mongodb)):
         engine = RAGEngine()

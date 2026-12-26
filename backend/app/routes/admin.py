@@ -6,7 +6,7 @@ from loguru import logger
 
 from app.models.schemas import HealthCheck, SystemStats
 from app.database import get_mongodb, get_vector_store
-from app.services.ollama import get_ollama_service
+from app.services.llm import get_llm_service
 from app.services.rag_engine import get_rag_engine
 from app.config import settings
 from app.routes.auth import require_admin
@@ -43,11 +43,11 @@ async def health_check():
         except Exception as e:
             vector_store_status = f"unhealthy: {str(e)}"
         
-        # Check Ollama
+        # Check the language model (the field keeps its first name, "ollama", for API clients)
         try:
-            ollama = get_ollama_service()
-            if await ollama.check_health():
-                models = await ollama.list_models()
+            llm = get_llm_service()
+            if await llm.check_health():
+                models = await llm.list_models()
                 ollama_status = f"healthy ({len(models)} models)"
             else:
                 ollama_status = "unhealthy: not responding"

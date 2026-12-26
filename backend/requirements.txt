@@ -10,6 +10,7 @@ python-dotenv>=1.0.0
 langchain>=0.2.0
 langchain-community>=0.2.0
 langchain-text-splitters>=0.2.0
+langchain-ollama>=1.0.0
 
 # Vector Store - Default (FAISS)
 faiss-cpu>=1.7.4
@@ -54,8 +55,8 @@ loguru>=0.7.2
 # ===========================================
 
 # LLM Providers (optional - install if using)
-# langchain-openai>=0.1.0          # For OpenAI/Azure LLM
-# langchain-anthropic>=0.1.0       # For Anthropic Claude
+# langchain-openai>=1.8.0          # For OpenAI/Azure LLM
+# langchain-anthropic>=1.9.0       # For Anthropic models
 
 # Vector Store Providers (optional - install if using)
 # chromadb>=0.4.0                  # For Chroma vector store

@@ -73,7 +73,6 @@ class TestLLMFactory:
                 mock_chat.assert_called_once_with(
                     model="gpt-4",
                     api_key="test-api-key",
-                    temperature=0.7,
                     max_tokens=1000
                 )
     
@@ -112,7 +111,6 @@ class TestLLMFactory:
                 mock_chat.assert_called_once_with(
                     model="claude-3-opus",
                     api_key="test-anthropic-key",
-                    temperature=0.5,
                     max_tokens=2000
                 )
     
@@ -138,6 +136,7 @@ class TestLLMFactory:
         mock_settings.AZURE_OPENAI_ENDPOINT = "https://test.openai.azure.com"
         mock_settings.AZURE_OPENAI_API_KEY = "test-azure-key"
         mock_settings.AZURE_OPENAI_DEPLOYMENT = "gpt-4-deployment"
+        mock_settings.AZURE_OPENAI_API_VERSION = "2024-10-21"
         mock_settings.LLM_MODEL = "gpt-4"
         mock_settings.LLM_TEMPERATURE = 0.7
         mock_settings.LLM_MAX_TOKENS = 1000
@@ -153,8 +152,9 @@ class TestLLMFactory:
                 mock_chat.assert_called_once_with(
                     azure_endpoint="https://test.openai.azure.com",
                     api_key="test-azure-key",
+                    api_version="2024-10-21",
                     azure_deployment="gpt-4-deployment",
-                    temperature=0.7,
+                    model="gpt-4",
                     max_tokens=1000
                 )
     
@@ -182,7 +182,7 @@ class TestLLMFactory:
         mock_settings.LLM_TEMPERATURE = 0.7
         
         with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.chat_models.ChatOllama") as mock_chat:
+            with patch("langchain_ollama.ChatOllama") as mock_chat:
                 from app.providers.factory import get_llm, clear_provider_cache
                 clear_provider_cache()
                 
@@ -216,7 +216,7 @@ class TestLLMFactory:
         mock_settings.LLM_TEMPERATURE = 0.7
         
         with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.chat_models.ChatOllama") as mock_chat:
+            with patch("langchain_ollama.ChatOllama") as mock_chat:
                 from app.providers.factory import get_llm, clear_provider_cache
                 clear_provider_cache()
                 
@@ -607,7 +607,7 @@ class TestProviderCacheManagement:
         mock_settings.EMBEDDINGS_MODEL = "all-MiniLM-L6-v2"
         
         with patch("app.providers.factory.settings", mock_settings):
-            with patch("langchain_community.chat_models.ChatOllama") as mock_chat:
+            with patch("langchain_ollama.ChatOllama") as mock_chat:
                 with patch("langchain_community.embeddings.HuggingFaceEmbeddings") as mock_embeddings:
                     from app.providers.factory import get_llm, get_embeddings, clear_provider_cache
                     

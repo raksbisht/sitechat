@@ -68,7 +68,7 @@ def sample_history():
 @pytest.fixture
 def rag_engine(mock_ollama_service, mock_vector_store_rag):
     """Create RAGEngine instance with mocked dependencies."""
-    with patch("app.services.rag_engine.get_ollama_service", return_value=mock_ollama_service), \
+    with patch("app.services.rag_engine.get_llm_service", return_value=mock_ollama_service), \
          patch("app.services.rag_engine.get_vector_store", return_value=mock_vector_store_rag):
         engine = RAGEngine()
         return engine
@@ -498,7 +498,7 @@ class TestRAGEngineIntegration:
     
     def test_get_rag_engine_singleton(self, mock_ollama_service, mock_vector_store_rag):
         """get_rag_engine should return singleton instance."""
-        with patch("app.services.rag_engine.get_ollama_service", return_value=mock_ollama_service), \
+        with patch("app.services.rag_engine.get_llm_service", return_value=mock_ollama_service), \
              patch("app.services.rag_engine.get_vector_store", return_value=mock_vector_store_rag), \
              patch("app.services.rag_engine._rag_engine", None):
             

@@ -20,7 +20,7 @@ import numpy as np
 from app.config import settings
 from app.core.url_guard import is_page_of_site
 from app.database import get_mongodb, get_vector_store
-from app.services.ollama import get_ollama_service
+from app.services.llm import get_llm_service
 from app.models.schemas import ChatResponse, SiteBehaviorConfig, SourceDocument
 
 
@@ -62,7 +62,7 @@ class RAGEngine:
     QA_MATCH_THRESHOLD = 0.85  # Confidence threshold for using Q&A pair directly
     
     def __init__(self):
-        self.ollama = get_ollama_service()
+        self.llm = get_llm_service()
         self.vector_store = get_vector_store()
         self._qa_cache: Dict[str, List[Dict]] = {}  # Cache Q&A pairs by site_id
         self._qa_embeddings_cache: Dict[str, List[Tuple[str, List[float]]]] = {}  # Cache Q&A embeddings
@@ -353,7 +353,7 @@ class RAGEngine:
             system_prompt = self._get_system_prompt(site.name, site.instructions)
 
             full_response = ""
-            async for chunk in self.ollama.generate_stream(
+            async for chunk in self.llm.generate_stream(
                 prompt,
                 system_prompt,
                 temperature=site.temperature,
@@ -402,7 +402,7 @@ New question: {query}
 Rewritten search query (just the query, no explanation):"""
         
         try:
-            rewritten = await self.ollama.generate(
+            rewritten = await self.llm.generate(
                 prompt,
                 temperature=0.3,
                 max_tokens=150
@@ -566,7 +566,7 @@ Answer the user's question naturally and conversationally. Be brief by default; 
             if user_memory:
                 system_prompt += f"\n\nUser preferences: {user_memory}"
         
-        response = await self.ollama.generate(
+        response = await self.llm.generate(
             prompt,
             system_prompt,
             temperature=site.temperature,
@@ -588,7 +588,7 @@ Answer: {answer[:500]}
 Return only the questions, one per line, no numbering:"""
         
         try:
-            response = await self.ollama.generate(
+            response = await self.llm.generate(
                 prompt,
                 temperature=0.7,
                 max_tokens=200

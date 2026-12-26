@@ -288,7 +288,7 @@ Highlights from the latest platform and dashboard work:
 - **Role-based Access** - Admin, site owner (`user`), and support **agent** roles with scoped data access
 - **Mandatory Admin Password** - New and migrated admin accounts can be required to set a new password before using the rest of the API; until then, only profile (`/api/auth/me`) is allowed
 - **Admin Updates Site Owners** - Admins can patch site-owner accounts (`name` / `password`) via `/api/auth/users/{user_id}`
-- **Password Policy** - Configurable complexity requirements
+- **Password Policy** - Length, upper and lower case letters and a digit; turn off with `REQUIRE_PASSWORD_COMPLEXITY=false`
 - **Session Management** - Secure login/logout; `must_change_password` exposed in user responses
 
 </details>
@@ -349,9 +349,10 @@ SiteChat uses a **Provider Pattern** for all infrastructure components, making i
 Change environment variables in `.env`:
 
 ```bash
-# Example: Switch to OpenAI
+# Example: Switch to OpenAI (needs: pip install langchain-openai)
+# For Anthropic, use LLM_PROVIDER=anthropic, ANTHROPIC_API_KEY and langchain-anthropic
 LLM_PROVIDER=openai
-LLM_MODEL=gpt-4-turbo
+LLM_MODEL=gpt-4o
 OPENAI_API_KEY=sk-xxx
 
 # Example: Switch to Pinecone
