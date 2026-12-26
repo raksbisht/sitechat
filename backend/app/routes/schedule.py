@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from loguru import logger
 
 from app.database import get_mongodb
-from app.routes.auth import get_current_user
+from app.core.site_access import can_manage_site, can_view_site
+from app.routes.auth import require_auth
 from app.services.crawler import CrawlerService
 from app.services.indexer import IndexerService
 from app.services.scheduler import get_scheduler
@@ -89,7 +90,7 @@ async def _execute_crawl_job(
 @router.get("/api/sites/{site_id}/crawl-schedule", response_model=CrawlScheduleResponse)
 async def get_crawl_schedule(
     site_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_auth)
 ):
     """Get crawl schedule configuration for a site."""
     db = await get_mongodb()
@@ -97,6 +98,9 @@ async def get_crawl_schedule(
     site = await db.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
+    
+    if not can_view_site(current_user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
     
     schedule_config = await db.get_crawl_schedule(site_id)
     running_job = await db.get_running_crawl_job(site_id)
@@ -122,7 +126,7 @@ async def get_crawl_schedule(
 async def update_crawl_schedule(
     site_id: str,
     update: CrawlScheduleUpdate,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_auth)
 ):
     """Update crawl schedule configuration for a site."""
     db = await get_mongodb()
@@ -130,6 +134,9 @@ async def update_crawl_schedule(
     site = await db.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
+    
+    if not can_manage_site(current_user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
     
     current_schedule = await db.get_crawl_schedule(site_id) or {}
     
@@ -174,7 +181,7 @@ async def update_crawl_schedule(
 async def trigger_crawl_now(
     site_id: str,
     background_tasks: BackgroundTasks,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_auth)
 ):
     """Trigger an immediate crawl for a site."""
     db = await get_mongodb()
@@ -182,6 +189,9 @@ async def trigger_crawl_now(
     site = await db.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
+    
+    if not can_manage_site(current_user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
     
     running_job = await db.get_running_crawl_job(site_id)
     if running_job:
@@ -275,7 +285,7 @@ async def _run_crawl_background(
 async def get_crawl_history(
     site_id: str,
     limit: int = 10,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_auth)
 ):
     """Get crawl history for a site."""
     db = await get_mongodb()
@@ -283,6 +293,9 @@ async def get_crawl_history(
     site = await db.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
+    
+    if not can_view_site(current_user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
     
     history = await db.get_crawl_history(site_id, limit=limit)
     
@@ -298,7 +311,7 @@ async def get_crawl_history(
 @router.get("/api/sites/{site_id}/crawl-status")
 async def get_crawl_status(
     site_id: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(require_auth)
 ):
     """Get current crawl status for a site."""
     db = await get_mongodb()
@@ -306,6 +319,9 @@ async def get_crawl_status(
     site = await db.get_site(site_id)
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
+    
+    if not can_view_site(current_user, site):
+        raise HTTPException(status_code=403, detail="Access denied")
     
     running_job = await db.get_running_crawl_job(site_id)
     

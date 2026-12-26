@@ -2,7 +2,7 @@
 Crawl API routes.
 """
 import asyncio
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from loguru import logger
 
 from app.models.schemas import CrawlRequest, CrawlResponse, CrawlStatus, PageInfo
@@ -10,8 +10,11 @@ from app.services.crawler import CrawlerService
 from app.services.indexer import IndexerService
 from app.database import get_mongodb, get_vector_store
 from app.config import settings
+from app.core.url_guard import BlockedUrlError, check_url
+from app.routes.auth import require_admin
 
-router = APIRouter(prefix="/api/crawl", tags=["Crawl"])
+# These routes act on the pages of every site, so they are admin-only.
+router = APIRouter(prefix="/api/crawl", tags=["Crawl"], dependencies=[Depends(require_admin)])
 
 
 async def _crawl_and_index(
@@ -70,6 +73,11 @@ async def start_crawl(body: CrawlRequest, background_tasks: BackgroundTasks):
     
     Returns a job ID that can be used to check status.
     """
+    try:
+        check_url(body.url)
+    except BlockedUrlError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
     try:
         mongodb = await get_mongodb()
         

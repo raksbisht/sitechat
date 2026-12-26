@@ -3,6 +3,7 @@ Web crawler service for scraping websites.
 """
 import asyncio
 import re
+from contextlib import asynccontextmanager
 from typing import List, Dict, Set, Optional
 from urllib.parse import urljoin, urlparse
 import aiohttp
@@ -10,7 +11,11 @@ from bs4 import BeautifulSoup
 from loguru import logger
 
 from app.config import settings
+from app.core.url_guard import BlockedUrlError, PublicOnlyResolver, check_url
 from app.database import get_mongodb
+
+MAX_REDIRECTS = 10
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 
 
 class CrawlerService:
@@ -65,7 +70,8 @@ class CrawlerService:
         
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=30),
-            headers={"User-Agent": "SiteChat-Crawler/1.0"}
+            headers={"User-Agent": "SiteChat-Crawler/1.0"},
+            connector=aiohttp.TCPConnector(resolver=PublicOnlyResolver())
         ) as session:
             while queue and len(self.pages) < max_pages:
                 # Get next URL
@@ -114,6 +120,19 @@ class CrawlerService:
         logger.info(f"Crawl complete. Total pages: {len(self.pages)}")
         return self.pages
     
+    @asynccontextmanager
+    async def _get(self, session: aiohttp.ClientSession, url: str):
+        """GET a URL, following redirects by hand so that every hop is checked."""
+        target = check_url(url)
+        for _ in range(MAX_REDIRECTS + 1):
+            async with session.get(target, allow_redirects=False) as response:
+                location = response.headers.get("Location")
+                if response.status not in REDIRECT_STATUSES or not location:
+                    yield response
+                    return
+            target = check_url(urljoin(str(target), location))
+        raise aiohttp.ClientError("Too many redirects")
+    
     async def _fetch_page(
         self,
         session: aiohttp.ClientSession,
@@ -121,7 +140,7 @@ class CrawlerService:
     ) -> Optional[Dict]:
         """Fetch a single page and extract content."""
         try:
-            async with session.get(url) as response:
+            async with self._get(session, url) as response:
                 if response.status == 403:
                     logger.warning(f"Access forbidden (403) for {url} - site may be blocking crawlers")
                     self.errors.append(f"Access forbidden: {url}")
@@ -181,6 +200,10 @@ class CrawlerService:
                     }
                 }
                 
+        except BlockedUrlError as e:
+            logger.warning(f"Refused to fetch {url}: {e}")
+            self.errors.append(f"{e}: {url}")
+            return None
         except Exception as e:
             logger.error(f"Error fetching {url}: {e}")
             return None
