@@ -11,6 +11,7 @@ Provider Architecture:
 - Storage: Local (extensible to S3, GCS)
 - Cache: Memory (extensible to Redis)
 """
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -215,12 +216,33 @@ if os.path.exists(frontend_path):
         app.mount("/widget", StaticFiles(directory=widget_path), name="widget")
 
 
+async def _landing_demo_site_id() -> Optional[str]:
+    """Site for the landing page's demo chat, or None if there is no such site."""
+    site_id = settings.LANDING_DEMO_SITE_ID.strip()
+    if not site_id:
+        return None
+    
+    async def find_site():
+        return await (await get_mongodb()).get_site(site_id)
+    
+    try:
+        # The landing page must load even when the database is slow or down.
+        return site_id if await asyncio.wait_for(find_site(), timeout=2) else None
+    except Exception as e:
+        logger.warning(f"Landing demo chat hidden, site lookup failed: {e!r}")
+        return None
+
+
 @app.get("/")
 async def root():
     """Serve marketing landing page, or dashboard fallback if landing missing."""
     landing_path = os.path.join(frontend_path, "landing.html")
     if os.path.exists(landing_path):
-        return _html_file_response("landing.html", widget_sri=get_widget_sri_hash())
+        return _html_file_response(
+            "landing.html",
+            widget_sri=get_widget_sri_hash(),
+            demo_site_id=await _landing_demo_site_id(),
+        )
 
     frontend_index = os.path.join(frontend_path, "index.html")
     logger.info(f"Looking for index.html at: {frontend_index}")

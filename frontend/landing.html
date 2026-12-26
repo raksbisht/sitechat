@@ -740,7 +740,9 @@
           <div>
             <h4>Product</h4>
             <ul>
+              <!-- demo-chat:start -->
               <li><a href="#live-demo">Live demo</a></li>
+              <!-- demo-chat:end -->
               <li><a href="/app">Dashboard</a></li>
               <li><a href="/api/docs">API docs</a></li>
             </ul>
@@ -771,9 +773,12 @@
     </div>
   </footer>
 
+  <!-- demo-chat:start (the server removes these blocks when the demo site does not exist) -->
   <!-- SiteChat widget: served by this page's own origin unless meta sitechat-api-origin names another API host. -->
   <script>
   (function () {
+    var siteId = '__DEMO_SITE_ID__';
+    if (siteId.indexOf('__') === 0) return; // Page not rendered by the server.
     var meta = document.querySelector('meta[name="sitechat-api-origin"]');
     var configured = meta && meta.getAttribute('content');
     var apiUrl = location.origin;
@@ -783,10 +788,10 @@
       apiUrl = 'http://localhost:8000';
     }
     // Fallback for async dynamic loads (document.currentScript may be null); see chatbot.js
-    window.__sitechatEmbed = { siteId: '8047d01776c6', apiUrl: apiUrl };
+    window.__sitechatEmbed = { siteId: siteId, apiUrl: apiUrl };
     var s = document.createElement('script');
     s.async = false;
-    s.dataset.siteId = '8047d01776c6';
+    s.dataset.siteId = siteId;
     s.dataset.apiUrl = apiUrl;
     s.src = apiUrl + '/widget/chatbot.js';
     // Filled in by the server. The hash describes this server's file, so it can't check another host's.
@@ -800,6 +805,7 @@
     document.head.appendChild(s);
   })();
   </script>
+  <!-- demo-chat:end -->
 
   <script>
     (function () {

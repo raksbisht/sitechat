@@ -396,7 +396,6 @@ function setupEventListeners() {
     document.getElementById('copy-detail-embed')?.addEventListener('click', copyDetailEmbed);
     document.getElementById('detail-get-embed-btn')?.addEventListener('click', () => switchToDetailTab('embed'));
     document.getElementById('detail-breadcrumb-sites')?.addEventListener('click', navigateDetailBreadcrumbSites);
-    document.getElementById('recrawl-site')?.addEventListener('click', recrawlSite);
     document.getElementById('delete-site')?.addEventListener('click', deleteSite);
     
     // Source type selection
@@ -2326,18 +2325,21 @@ async function recrawlSite() {
     btn.textContent = 'Crawling...';
     
     try {
-        await fetch(`${API_BASE}/crawl`, {
+        const response = await fetch(`${API_BASE}/crawl`, {
             method: 'POST',
             headers: getAuthHeaders(),
             body: JSON.stringify({ url: currentDetailSite.url, max_pages: 50 })
         });
+        if (!response.ok) {
+            throw new Error(formatApiErrorDetail(await response.json().catch(() => null)));
+        }
         
         closeDetailsModal();
         await loadSites();
         pollSiteStatus(currentDetailSite.site_id);
     } catch (error) {
         console.error('Failed to recrawl:', error);
-        alert('Failed to start crawl. Please try again.');
+        alert(`Failed to start crawl: ${error.message}`);
     } finally {
         btn.disabled = false;
         btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>Re-crawl';

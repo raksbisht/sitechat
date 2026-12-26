@@ -1,5 +1,7 @@
 """Marketing landing and dashboard route serving."""
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.config import settings
@@ -72,7 +74,32 @@ def test_widget_hash_follows_the_file(tmp_path, monkeypatch):
     assert embed.get_widget_sri_hash() == generate_sri_hash_for_file(str(widget)) != first
 
 
-async def test_landing_pins_the_current_widget_file(client):
+async def test_landing_hides_demo_chat_without_its_site(client):
+    r = await client.get("/")
+    assert r.status_code == 200
+    assert "__sitechatEmbed" not in r.text
+    assert "#live-demo" not in r.text
+    assert "demo-chat" not in r.text
+    assert "</html>" in r.text
+
+
+async def test_landing_demo_chat_uses_the_configured_site(client, mock_database, monkeypatch):
+    monkeypatch.setattr(settings, "LANDING_DEMO_SITE_ID", "mysite")
+    mock_database.seed_site({"site_id": "mysite", "url": "https://example.com"})
+    r = await client.get("/")
+    assert "var siteId = 'mysite';" in r.text
+    assert "__DEMO_SITE_ID__" not in r.text
+
+
+async def test_landing_loads_when_the_database_is_down(client, monkeypatch):
+    monkeypatch.setattr("app.main.get_mongodb", AsyncMock(side_effect=ConnectionError("down")))
+    r = await client.get("/")
+    assert r.status_code == 200
+    assert "__sitechatEmbed" not in r.text
+
+
+async def test_landing_pins_the_current_widget_file(client, mock_database):
+    mock_database.seed_site({"site_id": settings.LANDING_DEMO_SITE_ID, "url": "https://sitechat.in"})
     r = await client.get("/")
     assert "__WIDGET_SRI__" not in r.text
     assert embed.get_widget_sri_hash() in r.text

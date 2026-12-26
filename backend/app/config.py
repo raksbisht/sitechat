@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
     SITE_URL: str = "http://localhost:8000"
+    # Site that the landing page's demo chat answers for. The demo is hidden when this is
+    # empty or no such site exists. The default is the ID of https://sitechat.in.
+    LANDING_DEMO_SITE_ID: str = "8047d01776c6"
     
     # ===========================================
     # Security Settings

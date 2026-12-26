@@ -11,10 +11,14 @@ from app.services.indexer import IndexerService
 from app.database import get_mongodb, get_vector_store
 from app.config import settings
 from app.core.url_guard import BlockedUrlError, check_url
-from app.routes.auth import require_admin
+from app.core.site_access import can_manage_site, is_admin
+from app.routes.auth import require_admin, require_auth
+from app.routes.embed import generate_site_id
 
-# These routes act on the pages of every site, so they are admin-only.
-router = APIRouter(prefix="/api/crawl", tags=["Crawl"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/api/crawl", tags=["Crawl"])
+
+# For routes that act on the pages of every site.
+ADMIN_ONLY = [Depends(require_admin)]
 
 
 async def _crawl_and_index(
@@ -62,9 +66,14 @@ async def _crawl_and_index(
 
 
 @router.post("", response_model=CrawlResponse)
-async def start_crawl(body: CrawlRequest, background_tasks: BackgroundTasks):
+async def start_crawl(
+    body: CrawlRequest,
+    background_tasks: BackgroundTasks,
+    current_user: dict = Depends(require_auth)
+):
     """
-    Start a crawl job to index a website.
+    Start a crawl job to index a website. Admins can crawl any public URL,
+    site owners only the URL of a site they own.
     
     - **url**: The URL to start crawling from
     - **max_pages**: Maximum number of pages to crawl
@@ -73,6 +82,12 @@ async def start_crawl(body: CrawlRequest, background_tasks: BackgroundTasks):
     
     Returns a job ID that can be used to check status.
     """
+    if not is_admin(current_user):
+        mongodb = await get_mongodb()
+        site = await mongodb.get_site(generate_site_id(body.url.rstrip("/")))
+        if not site or not can_manage_site(current_user, site):
+            raise HTTPException(status_code=403, detail="You can only crawl your own sites")
+    
     try:
         check_url(body.url)
     except BlockedUrlError as e:
@@ -105,7 +120,7 @@ async def start_crawl(body: CrawlRequest, background_tasks: BackgroundTasks):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/status/{job_id}", response_model=CrawlStatus)
+@router.get("/status/{job_id}", response_model=CrawlStatus, dependencies=ADMIN_ONLY)
 async def get_crawl_status(job_id: str):
     """
     Get the status of a crawl job.
@@ -136,7 +151,7 @@ async def get_crawl_status(job_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/latest", response_model=CrawlStatus)
+@router.get("/latest", response_model=CrawlStatus, dependencies=ADMIN_ONLY)
 async def get_latest_crawl():
     """Get the latest crawl job status."""
     try:
@@ -163,7 +178,7 @@ async def get_latest_crawl():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/reindex")
+@router.post("/reindex", dependencies=ADMIN_ONLY)
 async def reindex_all(background_tasks: BackgroundTasks):
     """
     Re-index all existing pages.
@@ -184,7 +199,7 @@ async def reindex_all(background_tasks: BackgroundTasks):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/pages", response_model=list)
+@router.get("/pages", response_model=list, dependencies=ADMIN_ONLY)
 async def get_pages():
     """Get all indexed pages."""
     try:
@@ -207,7 +222,7 @@ async def get_pages():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/pages/{url:path}")
+@router.delete("/pages/{url:path}", dependencies=ADMIN_ONLY)
 async def delete_page(url: str):
     """
     Delete a page from the index.

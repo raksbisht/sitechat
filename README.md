@@ -589,7 +589,7 @@ Full documentation available at `/api/docs` (Swagger UI) when running the server
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/crawl` | Start website crawl (admin only) |
+| POST | `/api/crawl` | Start website crawl (admins: any site, owners: their own) |
 | GET | `/api/crawl/status/{job_id}` | Check crawl status (admin only) |
 | GET | `/api/sites/{site_id}/crawl-schedule` | Get schedule config |
 | PUT | `/api/sites/{site_id}/crawl-schedule` | Update schedule |

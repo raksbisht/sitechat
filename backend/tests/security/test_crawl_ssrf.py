@@ -11,6 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from app.config import settings
 from app.core.url_guard import BlockedUrlError, PublicOnlyResolver, check_url
 from app.providers.database import MockDatabaseProvider
+from app.routes.embed import generate_site_id
 from app.services.crawler import MAX_REDIRECTS, CrawlerService
 
 PAGE = "<html><head><title>T</title></head><body><main>" + "Internal secret. " * 20 + "</main></body></html>"
@@ -174,8 +175,8 @@ async def test_crawl_stops_redirect_loops(internal_server, allow_private):
 
 # ==================== Route access ====================
 
-CRAWL_ROUTES = [
-    ("POST", "/api/crawl"),
+START_CRAWL = ("POST", "/api/crawl")
+ADMIN_CRAWL_ROUTES = [
     ("GET", "/api/crawl/status/abc"),
     ("GET", "/api/crawl/latest"),
     ("POST", "/api/crawl/reindex"),
@@ -201,6 +202,9 @@ async def client_as():
 
     db = MockDatabaseProvider()
     db.seed_site({"site_id": "s1", "url": "https://example.com", "user_id": "owner"})
+    # As created by /api/embed/setup, where the ID comes from the URL.
+    site_id = generate_site_id("https://example.com")
+    db.seed_site({"site_id": site_id, "url": "https://example.com", "user_id": "owner"})
     # MockDatabaseProvider does not implement the crawl schedule methods.
     db.get_crawl_schedule = AsyncMock(return_value=None)
     db.update_crawl_schedule = AsyncMock()
@@ -227,16 +231,35 @@ async def call(client, method, path):
     return (await client.request(method, path, json=body)).status_code
 
 
-@pytest.mark.parametrize("method,path", CRAWL_ROUTES + SITE_VIEW_ROUTES + SITE_MANAGE_ROUTES)
+@pytest.mark.parametrize("method,path", [START_CRAWL] + ADMIN_CRAWL_ROUTES + SITE_VIEW_ROUTES + SITE_MANAGE_ROUTES)
 async def test_crawl_routes_require_login(client_as, method, path):
     client = client_as(None)
     assert await call(client, method, path) == 401
     client.run_crawl.assert_not_called()
 
 
-@pytest.mark.parametrize("method,path", CRAWL_ROUTES)
+@pytest.mark.parametrize("method,path", ADMIN_CRAWL_ROUTES)
 async def test_global_crawl_routes_are_admin_only(client_as, method, path):
     assert await call(client_as({"_id": "owner", "role": "user"}), method, path) == 403
+
+
+async def test_owner_can_crawl_only_their_own_site(client_as):
+    client = client_as({"_id": "owner", "role": "user"})
+    assert await call(client, *START_CRAWL) == 200
+    client.run_crawl.assert_called_once()
+    r = await client.post("/api/crawl", json={"url": "https://example.com/other"})
+    assert r.status_code == 403
+    client.run_crawl.assert_called_once()
+
+
+@pytest.mark.parametrize("user", [
+    {"_id": "other", "role": "user"},
+    {"_id": "ag", "role": "agent", "assigned_site_ids": [generate_site_id("https://example.com")]},
+])
+async def test_others_cannot_start_a_crawl(client_as, user):
+    client = client_as(user)
+    assert await call(client, *START_CRAWL) == 403
+    client.run_crawl.assert_not_called()
 
 
 async def test_admin_can_crawl_public_but_not_private_url(client_as):

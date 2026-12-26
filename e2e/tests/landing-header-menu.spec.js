@@ -43,6 +43,9 @@ test.describe('Landing header menu', () => {
   test('closed chat window does not take clicks', async ({ page }) => {
     await page.goto('/');
 
+    // The demo chat only loads when the LANDING_DEMO_SITE_ID site exists.
+    test.skip(!(await page.content()).includes('__sitechatEmbed'), 'no demo site');
+
     const liveAgent = page.locator('.sitechat-handoff-btn');
     await expect(liveAgent).toBeAttached();
     await expect(liveAgent).toBeHidden();

@@ -6,6 +6,12 @@
 const { test, expect } = require('@playwright/test');
 
 test.describe('Chat Widget', () => {
+  // The landing page only loads the widget when the LANDING_DEMO_SITE_ID site exists.
+  test.beforeEach(async ({ request }) => {
+    const html = await (await request.get('/')).text();
+    test.skip(!html.includes('__sitechatEmbed'), 'no demo site');
+  });
+
   test.describe('Widget Embed', () => {
     test('should load widget script', async ({ page }) => {
       await page.goto('/demo');
